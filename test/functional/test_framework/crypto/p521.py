@@ -141,6 +141,13 @@ class TestFrameworkP521(unittest.TestCase):
         self.assertIs(point_mul(ORDER, G), INFINITY)
         self.assertEqual(point_mul(ORDER - 1, G), (GX, P - GY))
 
+    def test_lift_x_shared_with_twist(self):
+        # x = 4 is on both E(+b) and its twist, and lift_x returns the E(+b) point.
+        point = lift_x(4)
+        self.assertIsNotNone(point)
+        self.assertEqual((point[1] * point[1] - point[0]**3 + 3 * point[0] - B) % P, 0)
+        self.assertEqual(pow((52 - B) % P, (P - 1) // 2, P), 1)
+
     def test_sign_verify(self):
         for i in range(4):
             seckey, pubkey = generate_key(bytes([i]))
