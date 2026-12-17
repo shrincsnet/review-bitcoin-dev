@@ -54,6 +54,9 @@ static_assert(1 + SPHX_SIGNATURE_SIZE == STATELESS_SIGNATURE_SIZE);
 static_assert(1 + N + 1 + 2 + WOTS_C_CHAINS_SIZE + N == STATEFUL_SIGNATURE_SIZE_MIN);
 static_assert(1 + N + 8 + 2 + WOTS_C_CHAINS_SIZE + N * FXMSS_HEIGHT == STATEFUL_SIGNATURE_SIZE_MAX);
 static_assert(FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE + SPHX_DIGEST_LEAF_INDEX_SIZE <= CSHA256::OUTPUT_SIZE);
+// The FORS index extraction keeps at most SPHX_FORS_HEIGHT - 1 leftover bits plus
+// one freshly read byte in a uint32_t accumulator; make sure that can never truncate.
+static_assert(SPHX_FORS_HEIGHT + 8 <= 32);
 
 // ADRS types.
 constexpr uint8_t SL_WOTS_TW_HASH{0};
