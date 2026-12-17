@@ -25,13 +25,22 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
     const UniValue vectors{read_json(json_tests::shrincs_vectors)};
     size_t valid{0}, stateless{0};
     for (const UniValue& vec : vectors.getValues()) {
-        const auto pubkey{ParseHex(vec["pubkey"].get_str())};
-        const auto msg{ParseHex(vec["msg"].get_str())};
-        const auto ctx{ParseHex(vec["ctx"].get_str())};
-        const auto sig{ParseHex(vec["sig"].get_str())};
+        // Malformed hex must fail the test, not decode to empty data.
+        const auto parse{[&](const char* field) {
+            auto parsed{TryParseHex<unsigned char>(vec[field].get_str())};
+            BOOST_REQUIRE_MESSAGE(parsed.has_value(), vec["comment"].get_str() << ": invalid hex in " << field);
+            return *parsed;
+        }};
+        const std::vector<unsigned char> pubkey{parse("pubkey")};
+        const std::vector<unsigned char> msg{parse("msg")};
+        const std::vector<unsigned char> ctx{parse("ctx")};
+        const std::vector<unsigned char> sig{parse("sig")};
         const bool expected{vec["valid"].get_bool()};
         BOOST_CHECK_MESSAGE(shrincs::Verify(msg, sig, ctx, pubkey) == expected, vec["comment"].get_str());
         if (!expected) continue;
+        // The slicing below needs at least these many bytes.
+        BOOST_REQUIRE_GE(sig.size(), 16U);
+        BOOST_REQUIRE_GE(pubkey.size(), 47U);
         ++valid;
         stateless += sig.size() == shrincs::STATELESS_SIGNATURE_SIZE;
         BOOST_CHECK(sig.size() == shrincs::STATELESS_SIGNATURE_SIZE ||
@@ -52,7 +61,10 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
             BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, bad));
         }
         for (const size_t cut : {size_t{1}, size_t{16}, sig.size() - 1, sig.size()}) {
-            BOOST_CHECK(!shrincs::Verify(msg, std::span{sig}.first(sig.size() - cut), ctx, pubkey));
+            // Use a buffer of exactly the shortened size, so that a read past
+            // its end is past the allocation and visible to sanitizers.
+            const std::vector<unsigned char> shorter(sig.begin(), sig.end() - cut);
+            BOOST_CHECK(!shrincs::Verify(msg, shorter, ctx, pubkey));
         }
         auto longer{sig};
         longer.push_back(0);
@@ -69,7 +81,24 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
             other_ctx.back() ^= 1;
         }
         BOOST_CHECK(!shrincs::Verify(msg, sig, other_ctx, pubkey));
-        BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, std::span{pubkey}.first(47)));
+        const std::vector<unsigned char> short_key(pubkey.begin(), pubkey.begin() + 47);
+        BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, short_key));
+        BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, std::vector<unsigned char>{}));
+        auto long_key{pubkey};
+        long_key.push_back(0);
+        BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, long_key));
+
+        // Change the indicator byte: every single-bit flip and a few chosen
+        // values. Skip a value equal to the original, which stays valid.
+        std::vector<unsigned char> indicators;
+        for (int bit = 0; bit < 8; ++bit) indicators.push_back(static_cast<unsigned char>(sig[0] ^ (1 << bit)));
+        for (const int value : {255, 0, 191, 254}) indicators.push_back(static_cast<unsigned char>(value));
+        for (const unsigned char indicator : indicators) {
+            if (indicator == sig[0]) continue;
+            auto bad{sig};
+            bad[0] = indicator;
+            BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, bad, ctx, pubkey), vec["comment"].get_str() << ", indicator " << int{indicator});
+        }
     }
     BOOST_CHECK_GE(valid, 25U);
     BOOST_CHECK_GE(stateless, 2U);
@@ -81,7 +110,7 @@ BOOST_AUTO_TEST_CASE(malformed_input)
     const std::vector<unsigned char> msg(32, 0x01);
     // Every size up to past the largest signature, for every kind of indicator byte.
     for (const unsigned char indicator : {0x00, 0x01, 0x7f, 0xbf, 0xc0, 0xfd, 0xfe, 0xff}) {
-        for (size_t size = 0; size <= shrincs::SIGNATURE_SIZE_MAX + 20; size += (size < 700 ? 1 : 13)) {
+        for (size_t size = 0; size <= shrincs::SIGNATURE_SIZE_MAX + 20; ++size) {
             std::vector<unsigned char> sig(size, 0);
             if (size > 0) sig[0] = indicator;
             BOOST_CHECK(!shrincs::Verify(msg, sig, {}, pubkey));
