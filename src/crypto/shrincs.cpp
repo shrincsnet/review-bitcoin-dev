@@ -213,7 +213,8 @@ Node xmss_pubkey_from_sig(const Hasher& hasher, uint32_t keypair_index, Bytes si
 
 bool hypertree_verify(const Hasher& hasher, Node message, Bytes signature, uint64_t tree_index, uint32_t leaf_index, Bytes sl_root)
 {
-    assert(signature.size() == HYPERTREE_SIGNATURE_SIZE);
+    // Fail closed: an empty or short signature must never verify, even if the caller skipped its own length check.
+    if (signature.size() != HYPERTREE_SIGNATURE_SIZE) return false;
     for (unsigned j = 0; j < SPHX_LAYER_COUNT; ++j) {
         message = xmss_pubkey_from_sig(hasher, leaf_index, signature.subspan(j * SPHX_XMSS_SIGNATURE_SIZE, SPHX_XMSS_SIGNATURE_SIZE), message, j, tree_index);
         leaf_index = tree_index & ((1U << SPHX_XMSS_HEIGHT) - 1);
@@ -255,6 +256,8 @@ Node fors_pubkey_from_sig(const Hasher& hasher, Bytes signature, Bytes message_d
 /** Write the prefix 0x00 || len(ctx) || ctx that binds a message to its context. */
 void WriteContext(CSHA256& hasher, Bytes ctx)
 {
+    // The length is encoded in a single byte; never let a longer context be silently truncated.
+    assert(ctx.size() <= CONTEXT_SIZE_MAX);
     const unsigned char prefix[2]{0, static_cast<unsigned char>(ctx.size())};
     hasher.Write(prefix, sizeof(prefix)).Write(ctx.data(), ctx.size());
 }
