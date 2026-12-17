@@ -6,11 +6,12 @@
 
 #include <crypto/common.h>
 #include <crypto/sha256.h>
+#include <util/check.h>
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace shrincs {
@@ -54,6 +55,8 @@ static_assert(1 + SPHX_SIGNATURE_SIZE == STATELESS_SIGNATURE_SIZE);
 static_assert(1 + N + 1 + 2 + WOTS_C_CHAINS_SIZE + N == STATEFUL_SIGNATURE_SIZE_MIN);
 static_assert(1 + N + 8 + 2 + WOTS_C_CHAINS_SIZE + N * FXMSS_HEIGHT == STATEFUL_SIGNATURE_SIZE_MAX);
 static_assert(FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE + SPHX_DIGEST_LEAF_INDEX_SIZE <= CSHA256::OUTPUT_SIZE);
+// WriteContext encodes the context length in a single byte.
+static_assert(CONTEXT_SIZE_MAX <= std::numeric_limits<unsigned char>::max());
 
 // ADRS types.
 constexpr uint8_t SL_WOTS_TW_HASH{0};
@@ -111,7 +114,7 @@ class Hasher
 public:
     explicit Hasher(Bytes pk_seed)
     {
-        assert(pk_seed.size() == N);
+        Assert(pk_seed.size() == N);
         static constexpr unsigned char PADDING[64 - N]{};
         m_seeded.Write(pk_seed.data(), N).Write(PADDING, sizeof(PADDING));
     }
@@ -134,7 +137,7 @@ public:
     /** H over two nodes, ordered by whether node is a right child. */
     Node Parent(const Adrs& adrs, const Node& node, Bytes sibling, bool node_is_right) const
     {
-        assert(sibling.size() == N);
+        Assert(sibling.size() == N);
         unsigned char both[2 * N];
         std::copy(node.begin(), node.end(), both + (node_is_right ? N : 0));
         std::copy(sibling.begin(), sibling.end(), both + (node_is_right ? 0 : N));
@@ -143,7 +146,7 @@ public:
 
     Node Grind(const Adrs& adrs, Bytes digest, uint16_t counter) const
     {
-        assert(digest.size() == CSHA256::OUTPUT_SIZE);
+        Assert(digest.size() == CSHA256::OUTPUT_SIZE);
         CSHA256 hasher{m_seeded};
         const auto packed{adrs.Pack()};
         unsigned char tail[10]{};
@@ -157,7 +160,7 @@ public:
 template <size_t COUNT>
 std::array<uint8_t, COUNT> Nibbles(Bytes x)
 {
-    assert(x.size() * 2 >= COUNT);
+    Assert(x.size() * 2 >= COUNT);
     std::array<uint8_t, COUNT> out;
     for (size_t i = 0; i < COUNT; ++i) {
         out[i] = (i % 2 == 0) ? (x[i / 2] >> 4) : (x[i / 2] & 0x0f);
@@ -173,7 +176,7 @@ uint64_t ShiftRight(uint64_t x, unsigned shift)
 
 Node wots_tw_pubkey_from_sig(const Hasher& hasher, Bytes signature, const Node& message, uint8_t layer, uint64_t tree_address, uint32_t keypair_index)
 {
-    assert(signature.size() == WOTS_TW_CHAINS_SIZE);
+    Assert(signature.size() == WOTS_TW_CHAINS_SIZE);
     // wots_tw_message_to_indexes
     std::array<uint8_t, WOTS_TW_CHAIN_COUNT> indexes;
     const auto msg_indexes{Nibbles<WOTS_TW_CHAIN_COUNT1>(message)};
@@ -201,7 +204,7 @@ Node wots_tw_pubkey_from_sig(const Hasher& hasher, Bytes signature, const Node& 
 
 Node xmss_pubkey_from_sig(const Hasher& hasher, uint32_t keypair_index, Bytes signature, const Node& message, uint8_t layer, uint64_t tree_address)
 {
-    assert(signature.size() == SPHX_XMSS_SIGNATURE_SIZE);
+    Assert(signature.size() == SPHX_XMSS_SIGNATURE_SIZE);
     const Bytes xmss_auth{signature.subspan(WOTS_TW_CHAINS_SIZE)};
     Node node{wots_tw_pubkey_from_sig(hasher, signature.first(WOTS_TW_CHAINS_SIZE), message, layer, tree_address, keypair_index)};
     for (unsigned k = 0; k < SPHX_XMSS_HEIGHT; ++k) {
@@ -213,7 +216,7 @@ Node xmss_pubkey_from_sig(const Hasher& hasher, uint32_t keypair_index, Bytes si
 
 bool hypertree_verify(const Hasher& hasher, Node message, Bytes signature, uint64_t tree_index, uint32_t leaf_index, Bytes sl_root)
 {
-    assert(signature.size() == HYPERTREE_SIGNATURE_SIZE);
+    Assert(signature.size() == HYPERTREE_SIGNATURE_SIZE);
     for (unsigned j = 0; j < SPHX_LAYER_COUNT; ++j) {
         message = xmss_pubkey_from_sig(hasher, leaf_index, signature.subspan(j * SPHX_XMSS_SIGNATURE_SIZE, SPHX_XMSS_SIGNATURE_SIZE), message, j, tree_index);
         leaf_index = tree_index & ((1U << SPHX_XMSS_HEIGHT) - 1);
@@ -224,8 +227,8 @@ bool hypertree_verify(const Hasher& hasher, Node message, Bytes signature, uint6
 
 Node fors_pubkey_from_sig(const Hasher& hasher, Bytes signature, Bytes message_digest, uint64_t tree_address, uint32_t keypair_index)
 {
-    assert(signature.size() == FORS_SIGNATURE_SIZE);
-    assert(message_digest.size() == FORS_DIGEST_SIZE);
+    Assert(signature.size() == FORS_SIGNATURE_SIZE);
+    Assert(message_digest.size() == FORS_DIGEST_SIZE);
     unsigned char roots[SPHX_FORS_COUNT * N];
     // base_2b(message_digest, SPHX_FORS_HEIGHT, SPHX_FORS_COUNT), one index at a time.
     size_t byte_pos{0};
@@ -252,7 +255,11 @@ Node fors_pubkey_from_sig(const Hasher& hasher, Bytes signature, Bytes message_d
     return hasher.Tweaked({.height = 0, .index = tree_address, .type = SL_FORS_ROOTS, .word1 = keypair_index}, roots);
 }
 
-/** Write the prefix 0x00 || len(ctx) || ctx that binds a message to its context. */
+/**
+ * Write the prefix 0x00 || len(ctx) || ctx that binds a message to its context.
+ * The length is a single byte, so CONTEXT_SIZE_MAX must not exceed 255 (see the
+ * static_assert above); callers must reject longer contexts first.
+ */
 void WriteContext(CSHA256& hasher, Bytes ctx)
 {
     const unsigned char prefix[2]{0, static_cast<unsigned char>(ctx.size())};
@@ -294,7 +301,7 @@ bool slh_dsa_verify(const Hasher& hasher, Bytes sf_root, Bytes message, Bytes si
 
 std::optional<Node> wots_c_pubkey_from_sig(const Hasher& hasher, Bytes signature, Bytes message_digest, uint8_t node_height, uint64_t node_index)
 {
-    assert(signature.size() == 2 + WOTS_C_CHAINS_SIZE);
+    Assert(signature.size() == 2 + WOTS_C_CHAINS_SIZE);
     const uint16_t counter{ReadBE16(signature.data())};
     // wots_c_map_digest
     const Node hashed{hasher.Grind({.height = node_height, .index = node_index, .type = SF_WOTS_C_GRIND}, message_digest, counter)};
@@ -318,7 +325,7 @@ std::optional<Node> wots_c_pubkey_from_sig(const Hasher& hasher, Bytes signature
 std::optional<Node> fxmss_pubkey_from_sig(const Hasher& hasher, uint64_t leaf_index, uint8_t leaf_height, Bytes signature, Bytes message_digest)
 {
     const unsigned leaf_depth{FXMSS_HEIGHT - leaf_height};
-    assert(signature.size() == 2 + WOTS_C_CHAINS_SIZE + leaf_depth * N);
+    Assert(signature.size() == 2 + WOTS_C_CHAINS_SIZE + leaf_depth * N);
     const Bytes xmss_auth{signature.subspan(2 + WOTS_C_CHAINS_SIZE)};
     auto node{wots_c_pubkey_from_sig(hasher, signature.first(2 + WOTS_C_CHAINS_SIZE), message_digest, leaf_height, leaf_index)};
     if (!node) return std::nullopt;
