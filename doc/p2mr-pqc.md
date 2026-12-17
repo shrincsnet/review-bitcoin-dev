@@ -181,6 +181,32 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+#### Notes on the curve search
+
+These notes record corrected results of the search for an alternative curve over
+`p = 2^521 - 1`. They do not change any consensus rule.
+
+- **Smooth twist orders.** For a random 521-bit twist order, the chance that the
+  largest prime factor is below `2^64` is the Dickman value rho(521/64), about
+  2.0055e-8. Over the 7,948,800 twists in the window [875664000, 883612799] that
+  is about 0.159 twists, not 23. Small largest prime factors are common by chance
+  at thresholds from `2^108` upward, but below `2^64` even one twist in the
+  window is uncommon.
+- **Representations of 4p.** `4p = T^2 + 3F^2` has three positive integer
+  solutions, not one: an even pair `(2a, 2b)` and two odd pairs
+  `(a + 3b, |a - b|)` and `(|a - 3b|, a + b)`, where `p = a^2 + 3b^2`. The
+  solution is unique only for `p = a^2 + 3b^2`, or if `T` and `F` are required to
+  be even. All six j = 0 orders remain composite.
+- **The family y^2 = x^3 + b (a = 0).** For every quadratic residue `b`, the
+  point `(0, sqrt(b))` has order 3, because the doubling slope there is zero. So
+  3 divides the curve order for all 135 quadratic-residue `b` in [1, 250],
+  including the 15 squares. The 50 of 135 census applies only to the family
+  `y^2 = x^3 - 3x + b` (a = -3).
+- **The sweep b in [326, 350].** The filter is a twist cofactor `h_twist <= 35`,
+  not a prime twist order. `b = 342` has no curve-side factor up to 19 and only a
+  factor 7 on the twist, so it stays open along with `b = 337` and `b = 348`,
+  pending point counting.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
