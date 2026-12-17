@@ -184,7 +184,7 @@ PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const std
         if (!tx) {
             tx = node.mempool->get(psbt_input.prev_txid);
         }
-        if (tx) {
+        if (tx && psbt_input.prev_out < tx->vout.size()) {
             psbt_input.non_witness_utxo = tx;
         } else {
             coins[psbt_input.GetOutPoint()]; // Create empty map entry keyed by prevout
@@ -221,7 +221,7 @@ PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const std
         // We only actually care about those if our signing provider doesn't hide private
         // information, as is the case with `descriptorprocesspsbt`
         // Only error for mismatching sighash types as it is critical that the sighash to sign with matches the PSBT's
-        const auto sign_result = SignPSBTInput(provider, psbtx, /*index=*/i, &txdata, {.sighash_type = sighash_type, .finalize = finalize}, /*out_sigdata=*/nullptr);
+        const auto sign_result = SignPSBTInput(provider, psbtx, /*index=*/i, &txdata, {.sighash_type = sighash_type.has_value() ? sighash_type : psbtx.inputs.at(i).sighash_type, .finalize = finalize}, /*out_sigdata=*/nullptr);
         if (!sign_result.has_value() && sign_result.error() == common::PSBTError::SIGHASH_MISMATCH) {
             throw JSONRPCPSBTError(common::PSBTError::SIGHASH_MISMATCH);
         }
