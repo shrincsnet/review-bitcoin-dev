@@ -66,7 +66,10 @@ The witness is that of a Taproot script path spend:
 | any other | | valid without running the script; non-standard |
 
 Leaf version `0xc0`, BIP 342 tapscript with secp256k1 keys, is among the
-undefined ones here, unlike in BIP 360.
+undefined ones here, unlike in BIP 360. A standard BIP 360 output is the same
+`OP_2` witness version 2 P2MR output described above, not a separate output
+format, so a tree with a `0xc0` leaf passes the Merkle root check and that leaf
+can then be spent by anyone without a signature. Do not build such trees.
 
 Both leaf versions are BIP 342 tapscript with different public keys: the same
 opcodes, `OP_SUCCESSx`, `OP_CHECKSIGADD`, no `OP_CHECKMULTISIG`, minimal
