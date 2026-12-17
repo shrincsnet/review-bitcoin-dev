@@ -21,6 +21,7 @@ of the functional test framework.
 import hashlib
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "test", "functional"))
@@ -58,6 +59,16 @@ ERR_P521 = "Invalid P-521 Schnorr signature"
 ERR_SHRINCS = "Invalid SHRINCS signature"
 
 
+def script_error_string(name):
+    """The message the node returns for a script error, read from script_error.cpp."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "src", "script", "script_error.cpp")
+    with open(path, encoding="utf-8") as f:
+        match = re.search(r'case\s+' + re.escape(name) + r':\s*return\s*"([^"]*)"', f.read())
+    if match is None:
+        raise RuntimeError("no message found for " + name)
+    return match.group(1)
+
+
 def main():
     shrincs_seed = b"p2mr hybrid secp256k1 vectors: shrincs"
     shrincs_key = ShrincsKey(shrincs_seed, depth=8)
@@ -86,7 +97,7 @@ def main():
 
     vectors = []
 
-    def add(comment, leaf_name, hash_type, make_parts, error=None):
+    def add(comment, leaf_name, hash_type, make_parts, error=None, mutate_control=None):
         """make_parts(sighash) returns the parts of the signature, and their messages."""
         leaf = tree.leaves[leaf_name]
         pqc = leaf_name == "pqc"
@@ -98,7 +109,10 @@ def main():
         sig = parts["secp256k1_sig"] + parts["p521_sig"] + parts.get("shrincs_sig", b"")
         if hash_type != SIGHASH_DEFAULT:
             sig += bytes([hash_type])
-        stack = [sig, bytes(leaf.script), p2mr_control_block(leaf)]
+        control = p2mr_control_block(leaf)
+        if mutate_control is not None:
+            control = mutate_control(control)
+        stack = [sig, bytes(leaf.script), control]
         tx.wit.vtxinwit = [CTxInWitness()]
         tx.wit.vtxinwit[0].scriptWitness.stack = stack
         vector = {
@@ -107,7 +121,7 @@ def main():
             "pubkey": (pqc_key if pqc else ecc_key).hex(),
             "leaf_script": bytes(leaf.script).hex(),
             "leaf_hash": leaf.leaf_hash.hex(),
-            "control_block": p2mr_control_block(leaf).hex(),
+            "control_block": control.hex(),
             "merkle_root": tree.merkle_root.hex(),
             "script_pubkey": tree.scriptPubKey.hex(),
             "prevouts": [spent.serialize().hex()],
@@ -161,6 +175,10 @@ def main():
     sighash0 = p2mr_sighash(tx0, [spent], SIGHASH_DEFAULT, 0, tree.leaves["ecc"], key_version=0)
     add("invalid: ECC 98-byte key, signed with key_version 0", "ecc", SIGHASH_DEFAULT,
         lambda m: chained(sighash0, pqc=False), ERR_SECP256K1)
+    # A valid PQC spend whose control byte has its lowest bit cleared (0xc3 -> 0xc2).
+    add("invalid: PQC 0x07, control block low bit cleared", "pqc", SIGHASH_ALL, lambda m: chained(m),
+        script_error_string("SCRIPT_ERR_P2MR_CONTROL_BIT"),
+        mutate_control=lambda c: bytes([c[0] & 0xfe]) + c[1:])
 
     out = {
         "comment": "P2MR secp256k1 hybrid key types, see doc/p2mr-pqc.md. Written by contrib/p2mr/gen_hybrid_secp256k1_vectors.py. "
