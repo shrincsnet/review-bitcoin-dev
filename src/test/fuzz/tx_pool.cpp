@@ -67,9 +67,9 @@ struct MockedTxPool : public CTxMemPool {
     }
 };
 
-void initialize_tx_pool()
+void InitTxPool(std::vector<const char*> extra_args)
 {
-    static const auto testing_setup = MakeNoLogFileContext<const TestingSetup>();
+    static const auto testing_setup = MakeNoLogFileContext<const TestingSetup>(ChainType::REGTEST, {.extra_args = std::move(extra_args)});
     g_setup = testing_setup.get();
     SetMockTime(WITH_LOCK(g_setup->m_node.chainman->GetMutex(), return g_setup->m_node.chainman->ActiveTip()->Time()));
 
@@ -84,6 +84,18 @@ void initialize_tx_pool()
         outpoints.push_back(prevout);
     }
     g_setup->m_node.validation_signals->SyncWithValidationInterfaceQueue();
+}
+
+void initialize_tx_pool()
+{
+    InitTxPool({});
+}
+
+/** Same chain setup, but with P2MR activated at a low height so the P2MR
+ *  mempool policy paths are reachable. */
+void initialize_tx_pool_p2mr()
+{
+    InitTxPool({"-testactivationheight=p2mr@1"});
 }
 
 struct TransactionsDelta final : public CValidationInterface {
@@ -473,7 +485,7 @@ FUZZ_TARGET(tx_pool_standard, .init = initialize_tx_pool)
     Finish(fuzzed_data_provider, tx_pool, chainstate);
 }
 
-FUZZ_TARGET(tx_pool, .init = initialize_tx_pool)
+void TxPoolFuzz(FuzzBufferType buffer)
 {
     SeedRandomStateForTest(SeedRand::ZEROS);
     FuzzedDataProvider fuzzed_data_provider(buffer.data(), buffer.size());
@@ -533,5 +545,15 @@ FUZZ_TARGET(tx_pool, .init = initialize_tx_pool)
         }
     }
     Finish(fuzzed_data_provider, tx_pool, chainstate);
+}
+
+FUZZ_TARGET(tx_pool, .init = initialize_tx_pool)
+{
+    TxPoolFuzz(buffer);
+}
+
+FUZZ_TARGET(tx_pool_p2mr, .init = initialize_tx_pool_p2mr)
+{
+    TxPoolFuzz(buffer);
 }
 } // namespace
