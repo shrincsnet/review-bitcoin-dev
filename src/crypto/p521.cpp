@@ -91,6 +91,10 @@ constexpr Element ParseHex(std::string_view hex)
     return out;
 }
 
+// CURVE_B is derived from its published seed with the FIPS 186 expansion that
+// keeps a 40-bit first SHA-1 block (a 520-bit value); see "Where the P-521
+// curve constant comes from" in doc/p2mr-pqc.md.
+//
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
