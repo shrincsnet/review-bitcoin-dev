@@ -666,6 +666,9 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         return set_error(serror, SCRIPT_ERR_NEGATIVE_LOCKTIME);
 
                     // Actually compare the specified lock time with the transaction.
+                    // Per BIP 65, the checker also fails when the spending input's
+                    // nSequence is 0xFFFFFFFF (final), since nLockTime would then be
+                    // ignored. Other interpreters must apply the same rule.
                     if (!checker.CheckLockTime(nLockTime))
                         return set_error(serror, SCRIPT_ERR_UNSATISFIED_LOCKTIME);
 
@@ -700,6 +703,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         break;
 
                     // Compare the specified sequence number with the input.
+                    // Per BIP 68/112, the checker also fails when the transaction
+                    // version is below 2. Other interpreters must apply the same rule.
                     if (!checker.CheckSequence(nSequence))
                         return set_error(serror, SCRIPT_ERR_UNSATISFIED_LOCKTIME);
 
