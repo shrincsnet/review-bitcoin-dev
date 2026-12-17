@@ -57,11 +57,16 @@ from test_framework.script import (
     OP_0,
     OP_1,
     OP_2,
+    OP_2DROP,
+    OP_2DUP,
     OP_CHECKMULTISIG,
     OP_CHECKSIG,
     OP_CHECKSIGADD,
     OP_CHECKSIGVERIFY,
     OP_DROP,
+    OP_ELSE,
+    OP_ENDIF,
+    OP_IF,
     OP_NOT,
     OP_NUMEQUAL,
     OP_TRUE,
@@ -102,6 +107,9 @@ ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty
 ERR_CHECKMULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_ECC_DISABLED = "The ECC leaf version of P2MR is disabled"
 ERR_NULLFAIL = "Signature must be zero for failed CHECK(MULTI)SIG operation"
+ERR_MINIMALIF = "OP_IF/NOTIF argument must be minimal in tapscript"
+ERR_WEIGHT = "Too much signature validation relative to witness weight"
+ERR_STACK_SIZE = "Stack size limit exceeded"
 
 NONSTD_PUBKEY = "Public key version reserved for soft-fork upgrades"
 NONSTD_LEAF_VERSION = "Taproot version reserved for soft-fork upgrades"
@@ -259,6 +267,13 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_empty_key", CScript([b"", OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_drop", CScript([OP_DROP, OP_TRUE]), ecc),
             ("ecc_true", CScript([OP_TRUE]), ecc),
+            ("pqc_minimal_if", CScript([OP_IF, OP_TRUE, OP_ELSE, OP_TRUE, OP_ENDIF]), pqc),
+            ("ecc_minimal_if", CScript([OP_IF, OP_TRUE, OP_ELSE, OP_TRUE, OP_ENDIF]), ecc),
+            # 200 checks of one signature: the witness is far too small for their validation weight.
+            ("pqc_many_checks", CScript(bytes(CScript([k_shrincs1])) + bytes([OP_2DUP, OP_CHECKSIGVERIFY]) * 200 + bytes([OP_2DROP, OP_TRUE])), pqc),
+            ("pqc_many_unknown_checks", CScript(bytes(CScript([b"\x02" + bytes(32)])) + bytes([OP_2DUP, OP_CHECKSIGVERIFY]) * 200 + bytes([OP_2DROP, OP_TRUE])), pqc),
+            ("ecc_checkmultisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG, OP_DROP, OP_TRUE]), ecc),
+            ("ecc_op_success", CScript(b"\x50"), ecc),
             ("tapscript", CScript([OP_0]), 0xc0),
             ("unknown_leaf_version", CScript([OP_0]), 0xc6),
         ])
@@ -411,6 +426,18 @@ class P2MRTest(BitcoinTestFramework):
             Case("push of 6001 bytes", "pqc_long_push", lambda s: [], ERR_PUSH_SIZE),
             Case("OP_CHECKMULTISIG", "pqc_checkmultisig", lambda s: [], ERR_CHECKMULTISIG),
             Case("OP_SUCCESS", "pqc_op_success", lambda s: [], nonstandard=NONSTD_OP_SUCCESS),
+            # The rules of BIP 342 that both leaf versions keep.
+            Case("OP_IF on 0x01", "pqc_minimal_if", lambda s: [b"\x01"]),
+            Case("OP_IF on an empty element", "pqc_minimal_if", lambda s: [b""]),
+            Case("OP_IF on 0x02", "pqc_minimal_if", lambda s: [b"\x02"], ERR_MINIMALIF),
+            Case("OP_IF on 0x01, ECC leaf version", "ecc_minimal_if", lambda s: [b"\x01"], ecc=True),
+            Case("OP_IF on 0x02, ECC leaf version", "ecc_minimal_if", lambda s: [b"\x02"], ERR_MINIMALIF, ecc=True),
+            Case("200 checks of one signature", "pqc_many_checks", shrincs(), ERR_WEIGHT),
+            Case("200 checks of one signature, unknown key type", "pqc_many_unknown_checks", lambda s: [b"\x01"], ERR_WEIGHT, nonstandard=NONSTD_PUBKEY),
+            Case("1001 stack elements", "pqc_drop", lambda s: [b""] * 1001, ERR_STACK_SIZE),
+            Case("1001 stack elements, ECC leaf version", "ecc_drop", lambda s: [b""] * 1001, ERR_STACK_SIZE, ecc=True),
+            Case("OP_CHECKMULTISIG, ECC leaf version", "ecc_checkmultisig", lambda s: [], ERR_CHECKMULTISIG, ecc=True),
+            Case("OP_SUCCESS, ECC leaf version", "ecc_op_success", lambda s: [], nonstandard=NONSTD_OP_SUCCESS, ecc=True),
             # The ECC leaf version.
             Case("P-521", "ecc_p521", ecc(), ecc=True),
             Case("P-521, SIGHASH_ALL", "ecc_p521", ecc(hash_type=ALL), ecc=True),

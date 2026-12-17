@@ -265,7 +265,10 @@ message it signs. `contrib/p2mr/gen_hybrid_secp256k1_vectors.py` writes it,
 deterministically, and the `p2mr_tests` unit test checks it against the consensus
 code. `src/test/data/p2mr_script_vectors.json` has every spend of
 `test/functional/feature_p2mr.py`, with the result under each set of rules (run
-the test with `TEST_DUMP_DIR` set to write it). The signers are in
+the test with `TEST_DUMP_DIR` set to write it). Those spends include the valid and
+invalid ones of the 98-byte P-521+secp256k1 key in a `0xc4` leaf, and spends that
+break minimal `OP_IF`, the validation weight budget, the stack limit,
+`OP_CHECKMULTISIG` and `OP_SUCCESSx` in both leaf versions. The signers are in
 `test/functional/test_framework/p2mr.py`.
 
 ## Choices this branch makes
