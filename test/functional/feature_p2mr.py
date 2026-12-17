@@ -85,6 +85,8 @@ AMOUNT = 100_000
 FEE = 20_000
 # A descriptor that anyone can spend, for the coinbase of blocks made with generateblock.
 ANYONE = "raw(51)"
+# The largest stack element and inline push of the ECC leaf version.
+MAX_ECC_SCRIPT_ELEMENT_SIZE = 520
 
 ERR_SHRINCS = "Invalid SHRINCS signature"
 ERR_P521 = "Invalid P-521 Schnorr signature"
@@ -102,6 +104,7 @@ ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty
 ERR_CHECKMULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_ECC_DISABLED = "The ECC leaf version of P2MR is disabled"
 ERR_NULLFAIL = "Signature must be zero for failed CHECK(MULTI)SIG operation"
+ERR_CLEANSTACK = "Stack size must be exactly one after execution"
 
 NONSTD_PUBKEY = "Public key version reserved for soft-fork upgrades"
 NONSTD_LEAF_VERSION = "Taproot version reserved for soft-fork upgrades"
@@ -258,6 +261,8 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_shrincs_key", CScript([k_shrincs1, OP_CHECKSIG]), ecc),
             ("ecc_empty_key", CScript([b"", OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_drop", CScript([OP_DROP, OP_TRUE]), ecc),
+            ("ecc_push", CScript([bytes(MAX_ECC_SCRIPT_ELEMENT_SIZE), OP_DROP, OP_TRUE]), ecc),
+            ("ecc_long_push", CScript([bytes(MAX_ECC_SCRIPT_ELEMENT_SIZE + 1), OP_DROP, OP_TRUE]), ecc),
             ("ecc_true", CScript([OP_TRUE]), ecc),
             ("tapscript", CScript([OP_0]), 0xc0),
             ("unknown_leaf_version", CScript([OP_0]), 0xc6),
@@ -409,6 +414,20 @@ class P2MRTest(BitcoinTestFramework):
             Case("stack element of 6001 bytes", "pqc_drop", lambda s: [bytes(MAX_PQC_SCRIPT_ELEMENT_SIZE + 1)], ERR_PUSH_SIZE),
             Case("push of 6000 bytes", "pqc_push", lambda s: []),
             Case("push of 6001 bytes", "pqc_long_push", lambda s: [], ERR_PUSH_SIZE),
+            # The clean stack rule: an extra stack item below a valid spend.
+            Case("extra stack item, SHRINCS", "pqc_shrincs", lambda s: [b"\x01"] + shrincs()(s), ERR_CLEANSTACK),
+            Case("extra stack item, ECC leaf, OP_TRUE", "ecc_true", lambda s: [b"\x01"], ERR_CLEANSTACK, ecc=True),
+            Case("extra stack item, P-521", "ecc_p521", lambda s: [b"\x01"] + ecc()(s), ERR_CLEANSTACK, ecc=True),
+            # The inline push cap of the ECC leaf version.
+            Case("push of 520 bytes", "ecc_push", lambda s: [], ecc=True),
+            Case("push of 521 bytes", "ecc_long_push", lambda s: [], ERR_PUSH_SIZE, ecc=True),
+            # A signature of one byte: hash type 0 is refused as such, 4 is refused for its size.
+            Case("SHRINCS, signature of one byte, hash type 0", "pqc_shrincs", lambda s: [b"\x00"], ERR_HASHTYPE),
+            Case("SHRINCS, signature of one byte, hash type 4", "pqc_shrincs", lambda s: [b"\x04"], ERR_SIG_SIZE),
+            Case("hybrid, signature of one byte, hash type 0", "pqc_hybrid", lambda s: [b"\x00"], ERR_HASHTYPE),
+            Case("hybrid, signature of one byte, hash type 4", "pqc_hybrid", lambda s: [b"\x04"], ERR_SIG_SIZE),
+            Case("hybrid secp256k1, signature of one byte, hash type 0", "pqc_hybrid3", lambda s: [b"\x00"], ERR_HASHTYPE),
+            Case("hybrid secp256k1, signature of one byte, hash type 4", "pqc_hybrid3", lambda s: [b"\x04"], ERR_SIG_SIZE),
             Case("OP_CHECKMULTISIG", "pqc_checkmultisig", lambda s: [], ERR_CHECKMULTISIG),
             Case("OP_SUCCESS", "pqc_op_success", lambda s: [], nonstandard=NONSTD_OP_SUCCESS),
             # The ECC leaf version.
