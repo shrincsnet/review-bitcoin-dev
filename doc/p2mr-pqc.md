@@ -314,6 +314,17 @@ not offered.
   rule does not account for the difference.
 - Without `unsigned __int128` (32-bit targets, MSVC) the P-521 code falls back
   to a portable 128-bit type and is slower still.
+- **Quantum cost estimates for P-521 are rough.** Two details of the Shor
+  resource discussion are easy to get wrong. First, Karatsuba multiplication:
+  the word-padded model, and the argument that field inversion dominates the
+  cost, put the crossover far above 521 bits. The bit-level model, which already
+  charges for the uncomputation doubling, crosses below 521 bits for a per-bit
+  overhead of up to 20. At 521 bits it beats schoolbook multiplication in four of
+  the six parameter sets it tabulates, by up to 22.7 percent (419,668 against
+  542,882). Second, point doubling: `Double` in `src/crypto/p521.cpp` calls
+  `MulPow2` four times, and `MulPow2` adds a value to itself `k` times, with
+  `k = 1, 3, 2, 3`. That is nine doublings, not four. Replacing them would save
+  9,378 of 4,484,247 Toffolis (0.209%). This is still a small optimization.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
