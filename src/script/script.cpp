@@ -297,13 +297,21 @@ std::string CScriptWitness::ToString() const
     return ret + ")";
 }
 
+bool IsAboveMaxNamedOpcode(opcodetype opcode)
+{
+    return opcode > MAX_OPCODE &&
+           opcode != OP_CHECKSIGADD &&
+           opcode != OP_INVALIDOPCODE &&
+           GetOpName(opcode) != "OP_UNKNOWN";
+}
+
 bool CScript::HasValidOps() const
 {
     CScript::const_iterator it = begin();
     while (it < end()) {
         opcodetype opcode;
         std::vector<unsigned char> item;
-        if (!GetOp(it, opcode, item) || opcode > MAX_OPCODE || item.size() > MAX_SCRIPT_ELEMENT_SIZE) {
+        if (!GetOp(it, opcode, item) || (opcode > MAX_OPCODE && !IsAboveMaxNamedOpcode(opcode)) || item.size() > MAX_SCRIPT_ELEMENT_SIZE) {
             return false;
         }
     }

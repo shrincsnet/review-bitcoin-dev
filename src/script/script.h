@@ -218,6 +218,13 @@ inline constexpr unsigned int MAX_OPCODE = OP_NOP10;
 
 std::string GetOpName(opcodetype opcode);
 
+/**
+ * True for opcodes above MAX_OPCODE that have an assigned name (such as the
+ * OP_CHECKSHRINCS* opcodes). Unassigned bytes, OP_CHECKSIGADD and
+ * OP_INVALIDOPCODE return false.
+ */
+bool IsAboveMaxNamedOpcode(opcodetype opcode);
+
 class scriptnum_error : public std::runtime_error
 {
 public:
