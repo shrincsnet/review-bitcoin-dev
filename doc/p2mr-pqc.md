@@ -203,6 +203,18 @@ cooperates can trip it. It writes into the consensus rules that ECC-only spendin
 ends when P-521 breaks, so that a later soft fork that disables the ECC leaf
 version takes nothing from anyone who followed the rule above.
 
+**Timing estimates.** How long a quantum attacker has between a key showing up
+in the mempool and its transaction confirming is an estimate, not a consensus
+rule. Estimates here should use one baseline: Litinski's single-key figure of
+109 million Toffoli gates on a machine of about 6000 qubits. His lower figure of
+50 million Toffolis holds only when many keys are broken together and share
+work, and it should not be paired with the 2,124 logical qubits from Haner et
+al. (2020), which come from a different paper and setting. Part of the circuit
+does not depend on the public key and can be computed before the key is
+exposed, so only the remaining part counts towards the window after exposure. On
+that basis the window to steal from a P-521 key in the mempool is about 1.3 to
+1.9 hours, not the 2.5 to 3.6 hours that scaling the full run time would give.
+
 The node records the tripping in the UTXO set, as a coin at an outpoint that no
 transaction has, with the height of the tripping block and a script that cannot be
 satisfied. A reorganization of that block removes it. When the Tripwire trips,
