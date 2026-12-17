@@ -177,6 +177,28 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+**Note on searches for other P-521 seeds.** The curve coefficient `b` is neither the
+seed nor its single SHA-1 hash. It follows the FIPS 186-4 construction: a 520-bit
+value `c` made of four SHA-1 blocks (the low 40 bits of SHA-1 of the seed, then
+SHA-1 of the seed plus 1, 2 and 3), and `b` satisfies `c*b^2 = -27 (mod p)`. At the
+published seed this reproduces the `b` of secp521r1. Earlier notes on three
+candidate seeds got this wrong and are corrected here. The constants used by the
+code are the published ones and do not change.
+
+- S_326 fails the residue test of the four-block expansion, so no `b`, curve or
+  group order exists for either sign. Point counting is not needed. The question of
+  whether the seed or its hash defines the candidate is withdrawn.
+- S_299 fails the residue test with the 40-bit head (`w = 521 - 480 - 1 = 40`):
+  `-27/c` is a non-square, so there is no `b_299`, no curve, no order and no largest
+  prime factor `r_299`. The factorization follow-up is withdrawn, and 41 bits is not
+  the standard reading.
+- S_978 uses the anchored four-block expansion, which gives `c = a58c...3a0d` and
+  `b = 1b3479...a31f501`. On `E(+b)` the point with `x = 0x196f93ac...6b049` and
+  `y = 0x8080297f...e894b` satisfies `y^2 = x^3 - 3x + b` and `7P = O`, so 7 divides
+  `#E(+b)`. The earlier "7 divides neither" claim and its small-factor table (with
+  165) were for the wrong coefficient and are dropped. The small-prime census has
+  to be recomputed from this `b` for both canonical signs.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
