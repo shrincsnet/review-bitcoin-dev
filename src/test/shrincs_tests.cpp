@@ -75,6 +75,35 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
     BOOST_CHECK_GE(stateless, 2U);
 }
 
+// Exchanging the message and the context of a valid example, while keeping the
+// public key and signature unchanged, must make verification fail. Every
+// swapped pair here still has a context that fits in 255 bytes, so the failure
+// comes from the exchange itself and not from an oversized context.
+BOOST_AUTO_TEST_CASE(swapped_message_and_context)
+{
+    const UniValue vectors{read_json(json_tests::shrincs_vectors)};
+    // Indices are zero-based positions in shrincs_vectors.json. Each one is
+    // rejected for a different reason:
+    //  2: stateful signature with a 200-byte message and a 255-byte context. The
+    //     swapped digest no longer produces the required sum of 240.
+    //  18: stateful signature where the swapped digest still gives the required
+    //     sum, so only the comparison with the public key's root rejects it.
+    //  7: stateless fallback signature, rejected by the stateless verification
+    //     path.
+    for (const size_t index : {size_t{2}, size_t{18}, size_t{7}}) {
+        BOOST_REQUIRE_GT(vectors.size(), index);
+        const UniValue& vec{vectors[index]};
+        const auto pubkey{ParseHex(vec["pubkey"].get_str())};
+        const auto msg{ParseHex(vec["msg"].get_str())};
+        const auto ctx{ParseHex(vec["ctx"].get_str())};
+        const auto sig{ParseHex(vec["sig"].get_str())};
+        BOOST_REQUIRE(vec["valid"].get_bool());
+        BOOST_REQUIRE_LE(msg.size(), shrincs::CONTEXT_SIZE_MAX);
+        BOOST_CHECK_MESSAGE(shrincs::Verify(msg, sig, ctx, pubkey), "original vector " << index);
+        BOOST_CHECK_MESSAGE(!shrincs::Verify(ctx, sig, msg, pubkey), "swapped vector " << index);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(malformed_input)
 {
     const std::vector<unsigned char> pubkey(shrincs::PUBKEY_SIZE, 0x42);
