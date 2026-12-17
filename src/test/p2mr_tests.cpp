@@ -308,4 +308,65 @@ BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
 }
 
+BOOST_AUTO_TEST_CASE(tripwire_default_output_spend)
+{
+    // A spend of the default Tripwire output, with a P-521 signature that is not valid.
+    const std::vector<unsigned char> key{P2MR_TRIPWIRE_NUMS_KEY.begin(), P2MR_TRIPWIRE_NUMS_KEY.end()};
+    const CScript leaf{CScript{} << key << OP_CHECKSIG};
+    const uint256 leaf_hash{ComputeTapleafHash(P2MR_LEAF_ECC, leaf)};
+    std::vector<unsigned char> control{P2MR_LEAF_ECC | 1};
+    control.insert(control.end(), leaf_hash.begin(), leaf_hash.end());
+    BOOST_REQUIRE_EQUAL(control.size(), 33U);
+
+    CMutableTransaction mtx;
+    mtx.version = 2;
+    mtx.vin.resize(1);
+    mtx.vin[0].prevout = COutPoint{Txid::FromUint256(uint256::ONE), 0};
+    mtx.vout.emplace_back(CAmount{1000}, CScript{} << OP_TRUE);
+    mtx.vin[0].scriptWitness.stack = {
+        std::vector<unsigned char>(p521::SIGNATURE_SIZE, 1),
+        std::vector<unsigned char>{leaf.begin(), leaf.end()},
+        control,
+    };
+    const CTransaction tx{mtx};
+    const CTxOut prevout{CAmount{100000}, GetP2MRTripwireScript(P2MR_TRIPWIRE_NUMS_KEY)};
+
+    // Where P2MR is not active, anyone can spend the output.
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS));
+    // With the P2MR rules, the signature is checked.
+    BOOST_CHECK(ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR) == ScriptErrorString(SCRIPT_ERR_P521_SIG));
+    // Once the Tripwire is tripped, the ECC leaf version fails before any signature is checked.
+    BOOST_CHECK(ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED) == ScriptErrorString(SCRIPT_ERR_P2MR_ECC_DISABLED));
+    // The flag does nothing without the P2MR rules.
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR_ECC_DISABLED));
+}
+
+BOOST_AUTO_TEST_CASE(p2mr_flag_combinations)
+{
+    // P2MR does not depend on the Taproot flag, and without the witness flag no witness program is run.
+    const script_verify_flags no_taproot{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY | SCRIPT_VERIFY_CHECKSEQUENCEVERIFY | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_NULLDUMMY | SCRIPT_VERIFY_P2MR};
+    const script_verify_flags no_witness{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY | SCRIPT_VERIFY_CHECKSEQUENCEVERIFY | SCRIPT_VERIFY_NULLDUMMY | SCRIPT_VERIFY_P2MR};
+    const UniValue vectors{read_json(json_tests::p2mr_script_vectors)};
+    size_t valid{0}, invalid{0};
+    for (const UniValue& vec : vectors.getValues()) {
+        const std::string comment{vec["comment"].get_str()};
+        CMutableTransaction mtx;
+        BOOST_REQUIRE_MESSAGE(DecodeHexTx(mtx, vec["tx"].get_str()), comment);
+        const CTransaction tx{mtx};
+        CTxOut prevout;
+        SpanReader{ParseHex(vec["prevout"].get_str())} >> prevout;
+        const auto error{OptionalString(vec["error"])};
+        valid += !error;
+        invalid += !!error;
+
+        // Without the Taproot flag, the result is the same as with it.
+        BOOST_CHECK_MESSAGE(ScriptResult(tx, prevout, no_taproot) == error, comment);
+        // Without the witness flag, the output is spent without running the script, even if the script would fail.
+        BOOST_CHECK_MESSAGE(!ScriptResult(tx, prevout, no_witness), comment);
+        BOOST_CHECK_MESSAGE(!ScriptResult(tx, prevout, no_witness | SCRIPT_VERIFY_P2MR_ECC_DISABLED), comment);
+    }
+    BOOST_CHECK_GE(valid, 25U);
+    BOOST_CHECK_GE(invalid, 1U);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
