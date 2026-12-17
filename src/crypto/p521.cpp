@@ -94,6 +94,13 @@ constexpr Element ParseHex(std::string_view hex)
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
+//
+// The coefficient b is derived from the published seed S by the standard
+// FIPS 186-2 expansion for a 521-bit field: W_i = SHA1((int(S) + i) mod 2^160)
+// for i = 0..3, and the candidate is c = (W_0 mod 2^40) || W_1 || W_2 || W_3,
+// that is W mod 2^520 (a 40-bit head, not 41 bits). Any count of candidate
+// seeds or any statement about which seeds are rejected must use this 40-bit
+// head; a 41-bit variant is non-standard and gives different results.
 constexpr Element CURVE_B{ParseHex(
     "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef1"
     "09e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b50"
