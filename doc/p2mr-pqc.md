@@ -205,7 +205,11 @@ version takes nothing from anyone who followed the rule above.
 
 The node records the tripping in the UTXO set, as a coin at an outpoint that no
 transaction has, with the height of the tripping block and a script that cannot be
-satisfied. A reorganization of that block removes it. When the Tripwire trips,
+satisfied. The coin is fully determined: its outpoint hash is the SHA-256 of the 21
+ASCII bytes `P2MR/Tripwire/tripped` (the plain hash, with no length prefix and no
+terminating zero; the 32 digest bytes are the transaction id bytes as they are,
+not reversed), its output index is 0, its value is 0, and its scriptPubKey is the
+single byte `OP_FALSE` (`0x00`). A reorganization of that block removes it. When the Tripwire trips,
 the mempool drops the transactions that may spend through the ECC leaf version,
 and refuses new ones.
 
