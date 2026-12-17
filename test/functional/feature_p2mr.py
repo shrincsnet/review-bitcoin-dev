@@ -102,6 +102,7 @@ ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty
 ERR_CHECKMULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_ECC_DISABLED = "The ECC leaf version of P2MR is disabled"
 ERR_NULLFAIL = "Signature must be zero for failed CHECK(MULTI)SIG operation"
+ERR_CHECKSIGVERIFY = "Script failed an OP_CHECKSIGVERIFY operation"
 
 NONSTD_PUBKEY = "Public key version reserved for soft-fork upgrades"
 NONSTD_LEAF_VERSION = "Taproot version reserved for soft-fork upgrades"
@@ -229,6 +230,9 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_hybrid3", CScript([k_hybrid3, OP_CHECKSIG]), pqc),
             ("pqc_hybrid3_2of3", CScript([k_shrincs1, OP_CHECKSIG, k_hybrid3, OP_CHECKSIGADD, k_hybrid, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), pqc),
             ("pqc_hybrid3_not", CScript([k_hybrid3, OP_CHECKSIG, OP_NOT]), pqc),
+            ("pqc_hybrid_not", CScript([k_hybrid, OP_CHECKSIG, OP_NOT]), pqc),
+            ("pqc_hybrid_verify", CScript([k_hybrid, OP_CHECKSIGVERIFY, k_shrincs1, OP_CHECKSIG]), pqc),
+            ("pqc_hybrid3_verify", CScript([k_hybrid3, OP_CHECKSIGVERIFY, k_shrincs1, OP_CHECKSIG]), pqc),
             ("pqc_hybrid3_bad_secp", CScript([k_hybrid3_bad_secp, OP_CHECKSIG]), pqc),
             ("pqc_short_hybrid3_key", CScript([k_hybrid3[:-1], OP_CHECKSIG, OP_NOT]), pqc),
             ("pqc_long_hybrid3_key", CScript([k_hybrid3 + b"\x00", OP_CHECKSIG, OP_NOT]), pqc),
@@ -251,6 +255,7 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_hybrid", CScript([e_hybrid1, OP_CHECKSIG]), ecc),
             ("ecc_hybrid_2of3", CScript([e_hybrid1, OP_CHECKSIG, e_hybrid2, OP_CHECKSIGADD, self.p521_pubkey2, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), ecc),
             ("ecc_hybrid_not", CScript([e_hybrid1, OP_CHECKSIG, OP_NOT]), ecc),
+            ("ecc_hybrid_verify", CScript([e_hybrid1, OP_CHECKSIGVERIFY, e_hybrid2, OP_CHECKSIG]), ecc),
             ("ecc_hybrid_bad_secp", CScript([e_hybrid_bad_secp, OP_CHECKSIG]), ecc),
             ("ecc_97_byte_key", CScript([e_hybrid1[:-1], OP_CHECKSIG]), ecc),
             ("ecc_99_byte_key", CScript([e_hybrid1 + b"\x00", OP_CHECKSIG]), ecc),
@@ -343,6 +348,14 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid, signed as for a SHRINCS key", "pqc_hybrid", hybrid(key_version=SH), ERR_P521),
             Case("hybrid, no hash type", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-2] + b"\xff"), ERR_HASHTYPE),
             Case("hybrid, hash type 0", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-1] + b"\x00"), ERR_HASHTYPE),
+            Case("hybrid, SIGHASH_NONE", "pqc_hybrid", hybrid(hash_type=SIGHASH_NONE)),
+            Case("hybrid, SIGHASH_SINGLE|ANYONECANPAY", "pqc_hybrid", hybrid(hash_type=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY)),
+            Case("hybrid, SIGHASH_ALL signature relabelled as SIGHASH_NONE", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-1] + bytes([SIGHASH_NONE])), ERR_P521),
+            Case("hybrid, stateful SHRINCS signature alone, long enough to pass the size check", "pqc_hybrid",
+                 lambda s: [shrincs(s2, key_version=HY)(s)[0][:-1] + bytes(100) + b"\x01"], ERR_P521),
+            Case("hybrid, invalid signature, negated", "pqc_hybrid_not", changed(hybrid(), lambda sig: flip(sig, 100)), ERR_P521),
+            Case("hybrid, then SHRINCS, OP_CHECKSIGVERIFY", "pqc_hybrid_verify", lambda s: shrincs()(s) + hybrid()(s)),
+            Case("hybrid, then SHRINCS, OP_CHECKSIGVERIFY, empty first signature", "pqc_hybrid_verify", lambda s: shrincs()(s) + [b""], ERR_CHECKSIGVERIFY),
             # The PQC leaf version, SHRINCS+P-521+secp256k1 keys (type 0x07).
             Case("hybrid secp256k1, stateful", "pqc_hybrid3", hybrid3()),
             Case("hybrid secp256k1, stateless: the largest signature", "pqc_hybrid3", hybrid3(stateless=True)),
@@ -375,6 +388,10 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid secp256k1, signed as for BIP 342", "pqc_hybrid3", hybrid3(key_version=0), ERR_SECP256K1),
             Case("hybrid secp256k1, no hash type", "pqc_hybrid3", changed(hybrid3(), lambda sig: sig[:-2] + b"\xff"), ERR_HASHTYPE),
             Case("hybrid secp256k1, hash type 0", "pqc_hybrid3", changed(hybrid3(), lambda sig: sig[:-1] + b"\x00"), ERR_HASHTYPE),
+            Case("hybrid secp256k1, stateful signature of a 0x03 key", "pqc_hybrid3", hybrid(key_version=H3), ERR_SECP256K1),
+            Case("hybrid secp256k1, invalid signature, negated", "pqc_hybrid3_not", changed(hybrid3(), lambda sig: flip(sig, 10)), ERR_SECP256K1),
+            Case("hybrid secp256k1, then SHRINCS, OP_CHECKSIGVERIFY", "pqc_hybrid3_verify", lambda s: shrincs()(s) + hybrid3()(s)),
+            Case("hybrid secp256k1, then SHRINCS, OP_CHECKSIGVERIFY, empty first signature", "pqc_hybrid3_verify", lambda s: shrincs()(s) + [b""], ERR_CHECKSIGVERIFY),
             Case("hybrid secp256k1, empty signature", "pqc_hybrid3", lambda s: [b""], ERR_EVAL_FALSE),
             Case("hybrid secp256k1, empty signature, negated", "pqc_hybrid3_not", lambda s: [b""]),
             Case("hybrid secp256k1, invalid secp256k1 key", "pqc_hybrid3_bad_secp", hybrid3(), ERR_SECP256K1),
@@ -417,6 +434,8 @@ class P2MRTest(BitcoinTestFramework):
             Case("P-521, SIGHASH_NONE|ANYONECANPAY", "ecc_p521", ecc(hash_type=SIGHASH_NONE | SIGHASH_ANYONECANPAY), ecc=True),
             Case("P-521, 2 of 2", "ecc_2of2", lambda s: ecc(e2)(s) + ecc()(s), ecc=True),
             Case("P-521, 2 of 2, signatures swapped", "ecc_2of2", lambda s: ecc()(s) + ecc(e2)(s), ERR_P521, ecc=True),
+            Case("P-521, 2 of 2, empty first signature", "ecc_2of2", lambda s: ecc(e2)(s) + [b""], ERR_CHECKSIGVERIFY, ecc=True),
+            Case("P-521, invalid signature, negated", "ecc_not", changed(ecc(), lambda sig: flip(sig, 70)), ERR_P521, ecc=True),
             Case("P-521, signature changed", "ecc_p521", changed(ecc(), lambda sig: flip(sig, 70)), ERR_P521, ecc=True),
             Case("P-521, signature of another key", "ecc_p521", ecc(e2), ERR_P521, ecc=True),
             Case("P-521, signed as for the PQC leaf version", "ecc_p521", lambda s: [sign_ecc(e1, s.sighash(ALL, HY), ALL)], ERR_P521, ecc=True),
@@ -429,6 +448,9 @@ class P2MRTest(BitcoinTestFramework):
             Case("P-521+secp256k1", "ecc_hybrid", ecc_hybrid(), ecc=True),
             Case("P-521+secp256k1, SIGHASH_ALL", "ecc_hybrid", ecc_hybrid(hash_type=ALL), ecc=True),
             Case("P-521+secp256k1, SIGHASH_SINGLE|ANYONECANPAY", "ecc_hybrid", ecc_hybrid(hash_type=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY), ecc=True),
+            Case("P-521+secp256k1, invalid signature, negated", "ecc_hybrid_not", changed(ecc_hybrid(), lambda sig: flip(sig, SECP + 70)), ERR_P521, ecc=True),
+            Case("P-521+secp256k1, 2 of 2, OP_CHECKSIGVERIFY", "ecc_hybrid_verify", lambda s: ecc_hybrid(e2, k2)(s) + ecc_hybrid()(s), ecc=True),
+            Case("P-521+secp256k1, 2 of 2, OP_CHECKSIGVERIFY, empty first signature", "ecc_hybrid_verify", lambda s: ecc_hybrid(e2, k2)(s) + [b""], ERR_CHECKSIGVERIFY, ecc=True),
             Case("P-521+secp256k1, secp256k1 signature changed", "ecc_hybrid", changed(ecc_hybrid(), lambda sig: flip(sig, 10)), ERR_SECP256K1, ecc=True),
             Case("P-521+secp256k1, P-521 signature changed", "ecc_hybrid", changed(ecc_hybrid(), lambda sig: flip(sig, SECP + 70)), ERR_P521, ecc=True),
             Case("P-521+secp256k1, secp256k1 signature of another key", "ecc_hybrid", ecc_hybrid(secp_key=k2), ERR_SECP256K1, ecc=True),
