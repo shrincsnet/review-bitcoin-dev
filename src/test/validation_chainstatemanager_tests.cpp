@@ -117,6 +117,23 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager, TestChain100Setup)
     m_node.validation_signals->SyncWithValidationInterfaceQueue();
 }
 
+//! A base_blockhash file shorter than 32 bytes must yield nullopt, not throw.
+BOOST_AUTO_TEST_CASE(read_snapshot_base_blockhash_truncated_file)
+{
+    const fs::path chaindir{m_path_root / "truncated_snapshot_chainstate"};
+    fs::create_directories(chaindir);
+    {
+        FILE* file{fsbridge::fopen(chaindir / node::SNAPSHOT_BLOCKHASH_FILENAME, "wb")};
+        BOOST_REQUIRE(file != nullptr);
+        const unsigned char partial[10]{};
+        BOOST_REQUIRE_EQUAL(fwrite(partial, 1, sizeof(partial), file), sizeof(partial));
+        BOOST_REQUIRE_EQUAL(fclose(file), 0);
+    }
+    std::optional<uint256> result{uint256::ONE};
+    BOOST_CHECK_NO_THROW(result = node::ReadSnapshotBaseBlockhash(chaindir));
+    BOOST_CHECK(!result.has_value());
+}
+
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_delete_chainstate_no_mempool, ChainTestingSetup)
 {
     auto& manager{*Assert(m_node.chainman)};

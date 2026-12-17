@@ -14,6 +14,7 @@
 
 #include <cassert>
 #include <cstdio>
+#include <ios>
 #include <optional>
 #include <string>
 
@@ -70,7 +71,14 @@ std::optional<uint256> ReadSnapshotBaseBlockhash(fs::path chaindir)
             read_from_str);
         return std::nullopt;
     }
-    afile >> base_blockhash;
+    try {
+        afile >> base_blockhash;
+    } catch (const std::ios_base::failure&) {
+        LogWarning("[snapshot] base blockhash file is malformed or truncated: %s. "
+            "Try deleting %s and calling loadtxoutset again?",
+            read_from_str, fs::PathToString(chaindir));
+        return std::nullopt;
+    }
 
     int64_t position = afile.tell();
     afile.seek(0, SEEK_END);
