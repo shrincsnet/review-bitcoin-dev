@@ -6,6 +6,7 @@
 #include <chainparams.h>
 #include <core_io.h>
 #include <crypto/p521.h>
+#include <crypto/sha256.h>
 #include <crypto/sha512.h>
 #include <crypto/shrincs.h>
 #include <key_io.h>
@@ -284,6 +285,12 @@ BOOST_AUTO_TEST_CASE(tripwire)
     // The marker of a tripped Tripwire is an outpoint of no transaction.
     BOOST_CHECK_EQUAL(GetP2MRTripwireMarker().n, 0U);
     BOOST_CHECK(!GetP2MRTripwireMarker().hash.IsNull());
+    // Its hash is the plain SHA-256 of the tag, as the header and doc say.
+    const std::string marker_tag{"P2MR/Tripwire/tripped"};
+    BOOST_CHECK_EQUAL(marker_tag.size(), 21U);
+    uint256 marker_hash;
+    CSHA256().Write(reinterpret_cast<const unsigned char*>(marker_tag.data()), marker_tag.size()).Finalize(marker_hash.begin());
+    BOOST_CHECK(GetP2MRTripwireMarker().hash == Txid::FromUint256(marker_hash));
 }
 
 BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)

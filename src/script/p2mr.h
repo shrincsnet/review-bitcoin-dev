@@ -47,6 +47,16 @@ CScript GetP2MRTripwireScript(std::span<const unsigned char> p521_pubkey);
  * transaction creates or spends it: the block that spends a Tripwire output
  * adds it to the UTXO set, with the height of that block and a script that
  * cannot be satisfied.
+ *
+ * The coin is fully determined as follows:
+ * - The outpoint hash is SHA256("P2MR/Tripwire/tripped"), the plain SHA-256 of
+ *   those 21 ASCII bytes (no length prefix, no terminating zero). The 32 bytes
+ *   of the digest are used as the transaction id bytes as they are, without
+ *   reversing them.
+ * - The output index is 0.
+ * - The value is 0.
+ * - The scriptPubKey is the single byte OP_FALSE (0x00), which no spend can
+ *   satisfy.
  */
 const COutPoint& GetP2MRTripwireMarker();
 
