@@ -263,7 +263,14 @@ pushed, the leaf script, the control block, the unsigned and signed transactions
 the prevouts, the signature message and each part of the signature with the
 message it signs. `contrib/p2mr/gen_hybrid_secp256k1_vectors.py` writes it,
 deterministically, and the `p2mr_tests` unit test checks it against the consensus
-code. `src/test/data/p2mr_script_vectors.json` has every spend of
+code. To regenerate it, write to a temporary file, review the diff, then replace
+the tracked fixture (do not redirect the output straight onto it):
+
+    contrib/p2mr/gen_hybrid_secp256k1_vectors.py /tmp/p2mr_hybrid_secp256k1_vectors.json
+    diff /tmp/p2mr_hybrid_secp256k1_vectors.json src/test/data/p2mr_hybrid_secp256k1_vectors.json
+    cp /tmp/p2mr_hybrid_secp256k1_vectors.json src/test/data/p2mr_hybrid_secp256k1_vectors.json
+
+The file `src/test/data/p2mr_script_vectors.json` has every spend of
 `test/functional/feature_p2mr.py`, with the result under each set of rules (run
 the test with `TEST_DUMP_DIR` set to write it). The signers are in
 `test/functional/test_framework/p2mr.py`.
