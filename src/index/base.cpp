@@ -423,6 +423,11 @@ void BaseIndex::ChainStateFlushed(const ChainstateRole& role, const CBlockLocato
     // backlog even after the sync thread has caught up to the new chain tip. In this unlikely
     // event, log a warning and let the queue clear.
     const CBlockIndex* best_block_index = m_best_block_index.load();
+    if (!best_block_index) {
+        // Nothing has been indexed yet (e.g. empty datadir startup), so there
+        // is nothing to commit.
+        return;
+    }
     if (best_block_index->GetAncestor(locator_tip_index->nHeight) != locator_tip_index) {
         LogWarning("Locator contains block (hash=%s) not on known best "
                   "chain (tip=%s); not writing index locator",
@@ -451,7 +456,12 @@ bool BaseIndex::BlockUntilSyncedToCurrentChain() const
         LOCK(cs_main);
         const CBlockIndex* chain_tip = m_chainstate->m_chain.Tip();
         const CBlockIndex* best_block_index = m_best_block_index.load();
-        if (best_block_index->GetAncestor(chain_tip->nHeight) == chain_tip) {
+        if (!chain_tip && !best_block_index) {
+            // Empty chain and nothing indexed: trivially caught up.
+            return true;
+        }
+        if (chain_tip && best_block_index &&
+            best_block_index->GetAncestor(chain_tip->nHeight) == chain_tip) {
             return true;
         }
     }
