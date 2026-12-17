@@ -268,6 +268,34 @@ code. `src/test/data/p2mr_script_vectors.json` has every spend of
 the test with `TEST_DUMP_DIR` set to write it). The signers are in
 `test/functional/test_framework/p2mr.py`.
 
+`src/test/data/p521_schnorr_vectors.json` has 64 rows of P-521 Schnorr signature
+checks, each with `pubkey`, `msg`, `sig`, `valid` and `comment`, and is checked
+by the `p521_tests` unit test. All signatures come from `sign_schnorr` in
+`test/functional/test_framework/crypto/p521.py`, and the rows are expected to
+verify (or not) under its `verify_schnorr` too. The file has two groups:
+
+- 34 valid rows. Four use the secret keys 1, 2, n-1 and n-2 (n is the curve
+  order) with one message each, and the key 1 also signs an empty message and a
+  200-byte one. Twelve more keys, numbered 0 to 11 in the comments, come from
+  `generate_key`. Each of them signs a 32-byte message twice, once with the
+  default `aux` of 32 zero bytes and once with an `aux` of 32 bytes of `0x01`, so
+  the two rows of a pair have the same key and message but different signatures.
+  Key 0 also signs an empty message and the same 200-byte message, each twice.
+- 30 invalid rows, all derived from the first valid row of key 0 (its 32-byte
+  message, signed with the default `aux`). Each changes one thing: the message
+  (a different one, or the same one with a byte added), a single byte of the
+  signature, the sign of the secret key or of the nonce (the `flip_p` and
+  `flip_r` options of `sign_schnorr`), the public key, or the values of `r` and
+  `s` (for example `s = n`, `s = 0`, `r = p`, `r = 2^528 - 1`, `s + n`
+  truncated to 66 bytes). The `comment` of each row says which.
+
+The 17 non-empty messages are fixed values stored in the file: they are random
+looking 32-byte strings and one 200-byte string. How they were first chosen
+is not recorded, and the file is not written by a script in this repository.
+The only way to check it is to run `verify_schnorr` over the rows and compare
+the result with `valid`, or to re-sign a row with `sign_schnorr` and the `aux`
+above.
+
 ## Choices this branch makes
 
 The design post does not settle these. The code picks one answer for each.
