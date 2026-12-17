@@ -8,6 +8,7 @@
 #include <chainparamsbase.h>
 #include <common/args.h>
 #include <consensus/params.h>
+#include <crypto/p521.h>
 #include <deploymentinfo.h>
 #include <tinyformat.h>
 #include <util/chaintype.h>
@@ -18,6 +19,7 @@
 #include <cassert>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -49,6 +51,9 @@ static void HandleDeploymentArgs(const ArgsManager& args, CChainParams::Deployme
         const auto key{TryParseHex<uint8_t>(*tripwire_key)};
         if (!key || key->size() != 66) {
             throw std::runtime_error(strprintf("-testp2mrtripwirekey must be 66 bytes of hex, not '%s'.", *tripwire_key));
+        }
+        if (!p521::IsValidPubKey(std::span<const unsigned char>{key->data(), key->size()})) {
+            throw std::runtime_error(strprintf("-testp2mrtripwirekey is not a valid P-521 x-only public key: '%s'.", *tripwire_key));
         }
         options.p2mr_tripwire_key = *key;
     }
@@ -96,6 +101,9 @@ static void HandleDeploymentArgs(const ArgsManager& args, CChainParams::Deployme
 
 void ReadMainNetArgs(const ArgsManager& args, CChainParams::MainNetOptions& options)
 {
+    if (args.IsArgSet("-testp2mrtripwirekey")) {
+        throw std::runtime_error("-testp2mrtripwirekey is not supported on mainnet.");
+    }
     HandleDeploymentArgs(args, options.dep_opts);
 }
 
