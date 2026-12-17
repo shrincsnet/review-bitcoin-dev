@@ -20,6 +20,37 @@
 using namespace util::hex_literals;
 using util::Split;
 
+BOOST_AUTO_TEST_CASE(descriptor_musig_trailing_chars_and_tapscript_dup_keys)
+{
+    const std::string k1{"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"};
+    const std::string k1_odd{"0379be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"};
+    const std::string k2{"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"};
+    const std::string k2_xonly{k2.substr(2)};
+
+    {
+        // Text after musig(...) that is not a '/' path must be rejected.
+        FlatSigningProvider provider;
+        std::string error;
+        auto parsed = Parse("tr(musig(" + k1 + "," + k2 + ")0/*)", provider, error);
+        BOOST_CHECK(parsed.empty());
+        BOOST_CHECK(error.find("unexpected characters") != std::string::npos);
+    }
+    {
+        // The same keys with an explicit '/' path still parse.
+        FlatSigningProvider provider;
+        std::string error;
+        auto parsed = Parse("tr(musig(" + k1 + "," + k2 + ")/0/*)", provider, error);
+        BOOST_CHECK_MESSAGE(!parsed.empty(), error);
+    }
+    {
+        // 02<X> and 03<X> are the same x-only key in Tapscript, so this is a duplicate key.
+        FlatSigningProvider provider;
+        std::string error;
+        auto parsed = Parse("tr(" + k2_xonly + ",and_v(v:pk(" + k1 + "),pk(" + k1_odd + ")))", provider, error);
+        BOOST_CHECK(parsed.empty());
+    }
+}
+
 namespace {
 
 void CheckUnparsable(const std::string& prv, const std::string& pub, const std::string& expected_error)
