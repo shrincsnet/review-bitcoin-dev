@@ -51,6 +51,11 @@ BOOST_AUTO_TEST_CASE(pubkey_validity)
     BOOST_CHECK(p521::IsValidPubKey(pubkey));
     BOOST_CHECK(!p521::IsValidPubKey(std::span{pubkey}.first(65)));
     BOOST_CHECK(!p521::IsValidPubKey({}));
+    // One byte too long is rejected, even though the first 66 bytes are an on-curve X coordinate.
+    std::vector<unsigned char> oversized{pubkey};
+    oversized.push_back(0);
+    BOOST_CHECK_EQUAL(oversized.size(), p521::PUBKEY_SIZE + 1);
+    BOOST_CHECK(!p521::IsValidPubKey(oversized));
     // p itself, and anything of 522 bits or more, is not a field element.
     std::vector<unsigned char> p(p521::PUBKEY_SIZE, 0xff);
     p[0] = 0x01;
