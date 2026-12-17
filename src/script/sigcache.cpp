@@ -57,21 +57,27 @@ void SignatureCache::ComputeEntrySchnorr(uint256& entry, const uint256& hash, st
 
 void SignatureCache::ComputeEntryShrincs(uint256& entry, std::span<const unsigned char> msg, std::span<const unsigned char> sig, std::span<const unsigned char> pubkey) const
 {
-    // The public key has a fixed size. The message does not, so its size comes first.
+    // The public key and the message are variable-length from this function's
+    // point of view, so each is preceded by its size to keep the framing unambiguous.
     CSHA256 hasher = m_salted_hasher_shrincs;
+    unsigned char pubkey_size[8];
     unsigned char msg_size[8];
+    WriteLE64(pubkey_size, pubkey.size());
     WriteLE64(msg_size, msg.size());
-    hasher.Write(pubkey.data(), pubkey.size()).Write(msg_size, sizeof(msg_size)).Write(msg.data(), msg.size()).Write(sig.data(), sig.size()).Finalize(entry.begin());
+    hasher.Write(pubkey_size, sizeof(pubkey_size)).Write(pubkey.data(), pubkey.size()).Write(msg_size, sizeof(msg_size)).Write(msg.data(), msg.size()).Write(sig.data(), sig.size()).Finalize(entry.begin());
 }
 
 void SignatureCache::ComputeEntryP521(uint256& entry, std::span<const unsigned char> msg, std::span<const unsigned char> sig, std::span<const unsigned char> pubkey) const
 {
     // The message is the signature message, followed by a secp256k1 signature in a
-    // hybrid signature: its size comes first, as with SHRINCS.
+    // hybrid signature: its size comes first, as with SHRINCS. The public key is
+    // also size-prefixed so the framing does not depend on a fixed key size.
     CSHA256 hasher = m_salted_hasher_p521;
+    unsigned char pubkey_size[8];
     unsigned char msg_size[8];
+    WriteLE64(pubkey_size, pubkey.size());
     WriteLE64(msg_size, msg.size());
-    hasher.Write(pubkey.data(), pubkey.size()).Write(msg_size, sizeof(msg_size)).Write(msg.data(), msg.size()).Write(sig.data(), sig.size()).Finalize(entry.begin());
+    hasher.Write(pubkey_size, sizeof(pubkey_size)).Write(pubkey.data(), pubkey.size()).Write(msg_size, sizeof(msg_size)).Write(msg.data(), msg.size()).Write(sig.data(), sig.size()).Finalize(entry.begin());
 }
 
 bool SignatureCache::Get(const uint256& entry, const bool erase)

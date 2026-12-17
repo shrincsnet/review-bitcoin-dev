@@ -42,7 +42,9 @@ private:
     //! Entries are SHA256(nonce || 'E' or 'S' || 31 zero bytes || signature hash || public key || signature):
     CSHA256 m_salted_hasher_ecdsa;
     CSHA256 m_salted_hasher_schnorr;
-    //! Likewise with 'Q' for SHRINCS, and 'P' for Schnorr over P-521.
+    //! Likewise with 'Q' for SHRINCS, and 'P' for Schnorr over P-521, but with the layout:
+    //! SHA256(nonce || 'Q' or 'P' || 31 zero bytes || LE64(public key size) || public key ||
+    //!        LE64(msg.size()) || msg || signature)
     CSHA256 m_salted_hasher_shrincs;
     CSHA256 m_salted_hasher_p521;
     typedef CuckooCache::cache<uint256, SignatureCacheHasher> map_type;
