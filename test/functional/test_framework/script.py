@@ -614,22 +614,49 @@ SIGHASH_NONE = 2
 SIGHASH_SINGLE = 3
 SIGHASH_ANYONECANPAY = 0x80
 
-def FindAndDelete(script, sig):
-    """Consensus critical, see FindAndDelete() in Satoshi codebase"""
-    r = b''
-    last_sop_idx = sop_idx = 0
-    skip = True
-    for (opcode, data, sop_idx) in script.raw_iter():
-        if not skip:
-            r += script[last_sop_idx:sop_idx]
-        last_sop_idx = sop_idx
-        if script[sop_idx:sop_idx + len(sig)] == sig:
-            skip = True
+def _next_op_pos(script, pc):
+    """Position after the opcode (with its push data) at pc, or None if there is
+    no complete opcode there. Mirrors CScript::GetOp."""
+    end = len(script)
+    if pc >= end:
+        return None
+    opcode = script[pc]
+    pc += 1
+    if opcode <= 0x4e:
+        if opcode < 0x4c:
+            size = opcode
         else:
-            skip = False
-    if not skip:
-        r += script[last_sop_idx:]
-    return CScript(r)
+            n_len = {0x4c: 1, 0x4d: 2, 0x4e: 4}[opcode]
+            if end - pc < n_len:
+                return None
+            size = int.from_bytes(script[pc:pc + n_len], "little")
+            pc += n_len
+        if end - pc < size:
+            return None
+        pc += size
+    return pc
+
+def FindAndDelete(script, sig):
+    """Consensus critical, see FindAndDelete() in src/script/interpreter.cpp
+
+    Removes every occurrence of the bytes of sig found at the start of an
+    opcode, consuming exactly those bytes and resuming parsing after them."""
+    if len(sig) == 0:
+        return CScript(script)
+    end = len(script)
+    r = bytearray()
+    pc = pc2 = 0
+    while True:
+        r += script[pc2:pc]
+        while end - pc >= len(sig) and script[pc:pc + len(sig)] == sig:
+            pc += len(sig)
+        pc2 = pc
+        nxt = _next_op_pos(script, pc)
+        if nxt is None:
+            break
+        pc = nxt
+    r += script[pc2:]
+    return CScript(bytes(r))
 
 def LegacySignatureMsg(script, txTo, inIdx, hashtype):
     """Preimage of the signature hash, if it exists.
@@ -799,6 +826,47 @@ class TestFrameworkScript(unittest.TestCase):
                 self.assertEqual(multisig_script.GetSigOpCount(fAccurate=False), 20)
                 self.assertEqual(multisig_script.GetSigOpCount(fAccurate=True), n)
 
+    def test_find_and_delete(self):
+        # An empty sig removes nothing.
+        s = CScript(bytes.fromhex("515253"))
+        self.assertEqual(FindAndDelete(s, b""), s)
+        # A sig that is a whole push, repeated.
+        s = CScript(bytes.fromhex("0302ff030302ff03"))
+        self.assertEqual(FindAndDelete(s, CScript(bytes.fromhex("0302ff03"))), b"")
+        # A single byte that is not at an opcode start is not removed.
+        self.assertEqual(FindAndDelete(s, CScript(bytes.fromhex("02"))), s)
+        # A sig spanning several opcodes is removed as a whole.
+        s = CScript(bytes.fromhex("515253"))
+        self.assertEqual(FindAndDelete(s, CScript(bytes.fromhex("5152"))), bytes.fromhex("53"))
+        # A match that starts at an opcode and ends inside a push consumes only its bytes.
+        s = CScript(bytes.fromhex("03515253"))
+        self.assertEqual(FindAndDelete(s, CScript(bytes.fromhex("0351"))), bytes.fromhex("5253"))
+        # Single opcode removal.
+        self.assertEqual(FindAndDelete(CScript([OP_1, OP_2]), CScript([OP_2])), bytes([OP_1]))
+
+    def test_taproot_signature_msg_validation(self):
+        from .messages import COutPoint, CTxIn
+        tx = CTransaction()
+        tx.vin = [CTxIn(COutPoint(0, 0))]
+        utxos = [CTxOut(1000, CScript([OP_1]))]
+        for hash_type in (0x00, 0x01, 0x02, 0x03, 0x81, 0x82):
+            TaprootSignatureMsg(tx, utxos, hash_type, 0)
+        for hash_type in (0x04, 0x80, 0x84, 0xff):
+            with self.assertRaises(ValueError):
+                TaprootSignatureMsg(tx, utxos, hash_type, 0)
+        # SIGHASH_SINGLE without a matching output is rejected (no outputs here).
+        with self.assertRaises(ValueError):
+            TaprootSignatureMsg(tx, utxos, SIGHASH_SINGLE, 0)
+        with self.assertRaises(ValueError):
+            TaprootSignatureMsg(tx, utxos, 0x83, 0)
+        # Negative and too large input indexes are rejected.
+        for idx in (-1, 1):
+            with self.assertRaises(ValueError):
+                TaprootSignatureMsg(tx, utxos, 0, idx)
+        # The default code separator position is 0xffffffff.
+        msg = TaprootSignatureMsg(tx, utxos, 0, 0, scriptpath=True, leaf_script=CScript([OP_1]))
+        self.assertEqual(msg[-4:], b"\xff\xff\xff\xff")
+
 def BIP341_sha_prevouts(txTo):
     return sha256(b"".join(i.prevout.serialize() for i in txTo.vin))
 
@@ -814,9 +882,12 @@ def BIP341_sha_sequences(txTo):
 def BIP341_sha_outputs(txTo):
     return sha256(b"".join(o.serialize() for o in txTo.vout))
 
-def TaprootSignatureMsg(txTo, spent_utxos, hash_type, input_index=0, *, scriptpath=False, leaf_script=None, codeseparator_pos=-1, annex=None, leaf_ver=LEAF_VERSION_TAPSCRIPT, key_version=0):
+def TaprootSignatureMsg(txTo, spent_utxos, hash_type, input_index=0, *, scriptpath=False, leaf_script=None, codeseparator_pos=0xffffffff, annex=None, leaf_ver=LEAF_VERSION_TAPSCRIPT, key_version=0):
     assert_equal(len(txTo.vin), len(spent_utxos))
-    assert input_index < len(txTo.vin)
+    if not 0 <= input_index < len(txTo.vin):
+        raise ValueError("input_index %d out of range (%d inputs)" % (input_index, len(txTo.vin)))
+    if hash_type not in (0x00, 0x01, 0x02, 0x03, 0x81, 0x82, 0x83):
+        raise ValueError("invalid hash_type 0x%x" % hash_type)
     out_type = SIGHASH_ALL if hash_type == 0 else hash_type & 3
     in_type = hash_type & SIGHASH_ANYONECANPAY
     spk = spent_utxos[input_index].scriptPubKey
@@ -846,10 +917,9 @@ def TaprootSignatureMsg(txTo, spent_utxos, hash_type, input_index=0, *, scriptpa
     if (spend_type & 1):
         ss += sha256(ser_string(annex))
     if out_type == SIGHASH_SINGLE:
-        if input_index < len(txTo.vout):
-            ss += sha256(txTo.vout[input_index].serialize())
-        else:
-            ss += bytes(0 for _ in range(32))
+        if input_index >= len(txTo.vout):
+            raise ValueError("SIGHASH_SINGLE input_index %d has no matching output (%d outputs)" % (input_index, len(txTo.vout)))
+        ss += sha256(txTo.vout[input_index].serialize())
     if scriptpath:
         ss += TaggedHash("TapLeaf", bytes([leaf_ver]) + ser_string(leaf_script))
         ss += bytes([key_version])
