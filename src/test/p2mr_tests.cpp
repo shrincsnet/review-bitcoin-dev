@@ -16,6 +16,7 @@
 #include <script/p2mr.h>
 #include <script/script_error.h>
 #include <script/sigcache.h>
+#include <script/signingprovider.h>
 #include <script/solver.h>
 #include <streams.h>
 #include <test/data/p2mr_hybrid_secp256k1_vectors.json.h>
@@ -250,6 +251,70 @@ BOOST_AUTO_TEST_CASE(address)
     // Other sizes of witness v2 programs are not P2MR.
     BOOST_CHECK(Solver(CScript{} << OP_2 << std::vector<unsigned char>(20), solutions) == TxoutType::WITNESS_UNKNOWN);
     SelectParams(ChainType::REGTEST);
+}
+
+BOOST_AUTO_TEST_CASE(p2sh_wrapped_witness_v2)
+{
+    // A witness v2 program inside P2SH is not a P2MR output: it is an unknown witness program.
+    const CScript redeem{CScript{} << OP_2 << std::vector<unsigned char>(32, 0x42)};
+    const CScript script_pubkey{GetScriptForDestination(ScriptHash{redeem})};
+    CMutableTransaction mtx;
+    mtx.version = 2;
+    mtx.vin.resize(1);
+    mtx.vin[0].scriptSig = CScript{} << std::vector<unsigned char>(redeem.begin(), redeem.end());
+    mtx.vout.emplace_back(CAmount{1000}, CScript{} << OP_TRUE);
+    const CTransaction tx{mtx};
+    const CTxOut prevout{CAmount{2000}, script_pubkey};
+
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS));
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR));
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED));
+    BOOST_CHECK(ScriptResult(tx, prevout, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_P2MR) == ScriptErrorString(SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM));
+}
+
+BOOST_AUTO_TEST_CASE(witness_v2_other_program_size)
+{
+    // A witness v2 program that is not 32 bytes is not P2MR: anyone can spend it in a block.
+    const CScript script_pubkey{CScript{} << OP_2 << std::vector<unsigned char>(20, 0x42)};
+    CMutableTransaction mtx;
+    mtx.version = 2;
+    mtx.vin.resize(1);
+    mtx.vout.emplace_back(CAmount{1000}, CScript{} << OP_TRUE);
+    const CTransaction tx{mtx};
+    const CTxOut prevout{CAmount{2000}, script_pubkey};
+
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR));
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED));
+    BOOST_CHECK(ScriptResult(tx, prevout, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_P2MR) == ScriptErrorString(SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM));
+}
+
+BOOST_AUTO_TEST_CASE(witness_v1_spend_through_ecc_leaf_version)
+{
+    // A witness v1 (Taproot) output spent through a leaf of the ECC leaf version of P2MR is
+    // a Taproot spend of an unknown leaf version, whatever the P2MR flags say.
+    const CScript leaf_script{CScript{} << OP_TRUE};
+    TaprootBuilder builder;
+    builder.Add(/*depth=*/0, leaf_script, P2MR_LEAF_ECC);
+    builder.Finalize(XOnlyPubKey::NUMS_H);
+    BOOST_REQUIRE(builder.IsComplete());
+    const XOnlyPubKey output{builder.GetOutput()};
+    const CScript script_pubkey{CScript{} << OP_1 << ToByteVector(output)};
+    const TaprootSpendData spenddata{builder.GetSpendData()};
+    BOOST_REQUIRE_EQUAL(spenddata.scripts.size(), 1U);
+    const std::vector<unsigned char> control{*spenddata.scripts.begin()->second.begin()};
+
+    CMutableTransaction mtx;
+    mtx.version = 2;
+    mtx.vin.resize(1);
+    mtx.vin[0].scriptWitness.stack = {std::vector<unsigned char>(leaf_script.begin(), leaf_script.end()), control};
+    mtx.vout.emplace_back(CAmount{1000}, CScript{} << OP_TRUE);
+    const CTransaction tx{mtx};
+    const CTxOut prevout{CAmount{2000}, script_pubkey};
+
+    // Before the Tripwire, and after it.
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS));
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR));
+    BOOST_CHECK(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED));
 }
 
 BOOST_AUTO_TEST_CASE(tripwire)
