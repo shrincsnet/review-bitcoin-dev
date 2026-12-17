@@ -106,6 +106,13 @@ constexpr Element CURVE_GY{ParseHex(
     "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e"
     "662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd1"
     "6650")};
+// Embedding degree of the group: the multiplicative order k of p modulo n.
+// With t = (n - 1) / 4 = 197582 * C, where C is an odd 502-bit integer, p^t = 1
+// (mod n) while p^(t/2) = -1 (mod n). So k divides t and has a factor of 2 exactly
+// once. It has the form k = 197582 * c' with c' dividing C and c' > 1, which puts
+// it between about 2^41.59 and 2^519.0. That is far too large for MOV-style
+// pairing attacks to be of use. Smoothness estimates built on this are model
+// predictions, not results of a full scan.
 constexpr Element CURVE_N{ParseHex(
     "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
     "fffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138"
