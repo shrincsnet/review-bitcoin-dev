@@ -33,10 +33,35 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
         BOOST_CHECK(p521::IsValidPubKey(pubkey));
         // Every single-bit change of a valid signature is invalid.
         for (size_t pos = 0; pos < sig.size(); ++pos) {
-            auto bad{sig};
-            bad[pos] ^= 1 << (pos % 8);
-            BOOST_CHECK_MESSAGE(!p521::VerifySchnorr(msg, bad, pubkey), vec["comment"].get_str() << ", signature byte " << pos);
+            for (unsigned bit = 0; bit < 8; ++bit) {
+                auto bad{sig};
+                bad[pos] ^= 1 << bit;
+                BOOST_CHECK_MESSAGE(!p521::VerifySchnorr(msg, bad, pubkey), vec["comment"].get_str() << ", signature byte " << pos << " bit " << bit);
+            }
         }
+        // Aliases of s that are not below the group order n must be rejected, with r, the
+        // key and the message unchanged. A valid s is below 2^521, so adding 2^k for
+        // k = 521..527 only sets one of the unused high bits of the first byte of s.
+        const size_t s_pos{sig.size() / 2};
+        for (unsigned bit = 1; bit < 8; ++bit) {
+            auto alias{sig};
+            alias[s_pos] |= 1 << bit;
+            BOOST_CHECK_MESSAGE(!p521::VerifySchnorr(msg, alias, pubkey), vec["comment"].get_str() << ", s + 2^" << (520 + bit));
+        }
+        // s + n is the same scalar modulo n, but is not canonical.
+        const auto order{ParseHex(
+            "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            "fffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138"
+            "6409")};
+        BOOST_REQUIRE_EQUAL(order.size(), s_pos);
+        auto s_plus_n{sig};
+        unsigned carry{0};
+        for (size_t i = order.size(); i-- > 0;) {
+            const unsigned sum{unsigned{s_plus_n[s_pos + i]} + order[i] + carry};
+            s_plus_n[s_pos + i] = static_cast<unsigned char>(sum & 0xff);
+            carry = sum >> 8;
+        }
+        BOOST_CHECK_MESSAGE(!p521::VerifySchnorr(msg, s_plus_n, pubkey), vec["comment"].get_str() << ", s + n");
         auto other_msg{msg};
         other_msg.push_back(0);
         BOOST_CHECK(!p521::VerifySchnorr(other_msg, sig, pubkey));
