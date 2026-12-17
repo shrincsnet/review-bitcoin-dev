@@ -319,6 +319,8 @@ std::optional<Node> fxmss_pubkey_from_sig(const Hasher& hasher, uint64_t leaf_in
 {
     const unsigned leaf_depth{FXMSS_HEIGHT - leaf_height};
     assert(signature.size() == 2 + WOTS_C_CHAINS_SIZE + leaf_depth * N);
+    // The leaf must exist in a tree of this depth, whatever the caller checked.
+    if (leaf_depth < FXMSS_INDEX_BITS && leaf_index >= (uint64_t{1} << leaf_depth)) return std::nullopt;
     const Bytes xmss_auth{signature.subspan(2 + WOTS_C_CHAINS_SIZE)};
     auto node{wots_c_pubkey_from_sig(hasher, signature.first(2 + WOTS_C_CHAINS_SIZE), message_digest, leaf_height, leaf_index)};
     if (!node) return std::nullopt;
