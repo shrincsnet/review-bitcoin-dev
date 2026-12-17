@@ -353,6 +353,11 @@ bool Verify(Bytes message, Bytes sig, Bytes ctx, Bytes pubkey)
     const Bytes R{sig.subspan(1, N)};
     const uint8_t leaf_height{indicator};
     const unsigned leaf_depth{FXMSS_HEIGHT - leaf_height};
+    // The leaf index is big-endian in ceil(min(depth, 64) / 8) bytes, so 1 to 8 bytes.
+    // Test vectors should cover 2- to 7-byte widths and indexes above 22.
+    // With an empty context, the stateful message hash input is 75 bytes plus the
+    // message (the stateless one is 66 bytes plus the message). Messages of 44, 45,
+    // 52 and 53 bytes (53, 54, 61 and 62 stateless) land on SHA-256 padding boundaries.
     const size_t leaf_index_size{(std::min(leaf_depth, FXMSS_INDEX_BITS) + 7) / 8};
     // The minimum size covers the indicator, R and a one-byte index. Check the
     // exact size before reading a longer index.
