@@ -690,6 +690,20 @@ static RPCMethod combinerawtransaction()
     // Use CTransaction for the constant parts of the
     // transaction to avoid rehashing.
     const CTransaction txConst(mergedTx);
+    // Collect all spent outputs so Taproot and P2MR inputs can be verified.
+    std::vector<CTxOut> spent_outputs;
+    bool have_all_coins{true};
+    for (const CTxIn& in : mergedTx.vin) {
+        const Coin& spent_coin = view.AccessCoin(in.prevout);
+        if (spent_coin.IsSpent()) {
+            have_all_coins = false;
+            break;
+        }
+        spent_outputs.push_back(spent_coin.out);
+    }
+    PrecomputedTransactionData merge_txdata;
+    if (have_all_coins) merge_txdata.Init(mergedTx, std::move(spent_outputs));
+
     // Sign what we can:
     for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {
         CTxIn& txin = mergedTx.vin[i];
@@ -702,7 +716,7 @@ static RPCMethod combinerawtransaction()
         // ... and merge in other signatures:
         for (const CMutableTransaction& txv : txVariants) {
             if (txv.vin.size() > i) {
-                sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out));
+                sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out, have_all_coins ? &merge_txdata : nullptr));
             }
         }
         ProduceSignature(DUMMY_SIGNING_PROVIDER, MutableTransactionSignatureCreator(mergedTx, i, coin.out.nValue, {.sighash_type = SIGHASH_ALL}), coin.out.scriptPubKey, sigdata);
