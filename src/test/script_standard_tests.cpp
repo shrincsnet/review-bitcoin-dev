@@ -5,7 +5,10 @@
 #include <addresstype.h>
 #include <key.h>
 #include <key_io.h>
+#include <primitives/transaction.h>
+#include <script/interpreter.h>
 #include <script/script.h>
+#include <script/sign.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
 #include <test/data/bip341_wallet_vectors.json.h>
@@ -453,6 +456,37 @@ BOOST_AUTO_TEST_CASE(script_standard_taproot_builder)
     BOOST_CHECK(builder.IsValid());
     BOOST_CHECK(builder.IsComplete());
     BOOST_CHECK_EQUAL(EncodeDestination(builder.GetOutput()), "bc1pj6gaw944fy0xpmzzu45ugqde4rz7mqj5kj0tg8kmr5f0pjq8vnaqgynnge");
+}
+
+BOOST_AUTO_TEST_CASE(data_from_transaction_multisig_skips_dummy)
+{
+    CKey keys[3];
+    CPubKey pubkeys[3];
+    for (int i = 0; i < 3; i++) {
+        keys[i].MakeNewKey(true);
+        pubkeys[i] = keys[i].GetPubKey();
+    }
+    // 3-of-3 bare multisig, spent with only two signatures and an empty placeholder
+    const CScript spk = GetScriptForMultisig(3, std::vector<CPubKey>(pubkeys, pubkeys + 3));
+
+    CMutableTransaction mtx;
+    mtx.vin.resize(1);
+    mtx.vout.emplace_back(1000, CScript() << OP_TRUE);
+
+    const uint256 hash = SignatureHash(spk, mtx, 0, SIGHASH_ALL, 0, SigVersion::BASE);
+    std::vector<unsigned char> sigs[2];
+    for (int i = 0; i < 2; i++) {
+        BOOST_REQUIRE(keys[i].Sign(hash, sigs[i]));
+        sigs[i].push_back(SIGHASH_ALL);
+    }
+    mtx.vin[0].scriptSig = CScript() << OP_0 << sigs[0] << sigs[1] << OP_0;
+
+    const SignatureData data = DataFromTransaction(mtx, 0, CTxOut(0, spk));
+    BOOST_CHECK(!data.complete);
+    BOOST_CHECK_EQUAL(data.signatures.size(), 2U);
+    BOOST_CHECK(data.signatures.contains(pubkeys[0].GetID()));
+    BOOST_CHECK(data.signatures.contains(pubkeys[1].GetID()));
+    BOOST_CHECK(!data.signatures.contains(pubkeys[2].GetID()));
 }
 
 BOOST_AUTO_TEST_CASE(bip341_spk_test_vectors)
