@@ -127,15 +127,26 @@ static std::optional<int64_t> GetSignedTxinWeight(const CWallet* wallet, const C
                                                   const CTxIn& txin, const CTxOut& txo, const bool tx_is_segwit,
                                                   const bool can_grind_r)
 {
+    // If the input already has a scriptSig or witness (e.g. a pre-signed external input),
+    // its actual weight is a lower bound for the estimate.
+    const int64_t actual_weight{(!txin.scriptSig.empty() || !txin.scriptWitness.IsNull()) ? GetTransactionInputWeight(txin) : 0};
+
     // If weight was provided, use that.
     std::optional<int64_t> weight;
     if (coin_control && (weight = coin_control->GetInputWeight(txin.prevout))) {
-        return weight.value();
+        return std::max(weight.value(), actual_weight);
     }
 
     // Otherwise, use the maximum satisfaction size provided by the descriptor.
     std::unique_ptr<Descriptor> desc{GetDescriptor(wallet, coin_control, txo.scriptPubKey)};
-    if (desc) return MaxInputWeight(*desc, {txin}, coin_control, tx_is_segwit, can_grind_r);
+    if (desc) {
+        if (const auto max_weight = MaxInputWeight(*desc, {txin}, coin_control, tx_is_segwit, can_grind_r)) {
+            return std::max(*max_weight, actual_weight);
+        }
+    }
+
+    // The input could not be solved, but it is already populated: use its real weight.
+    if (actual_weight > 0) return actual_weight;
 
     return {};
 }
