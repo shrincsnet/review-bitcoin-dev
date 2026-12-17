@@ -38,6 +38,16 @@ Its address is the bech32m encoding of that program: `bc1z...` on mainnet,
 `tb1z...` on signet and testnet, `bcrt1z...` on regtest. The RPCs call the output
 type `witness_v2_p2mr`.
 
+A witness version 2 address must carry the Bech32m checksum (BIP 350). The same
+string with a Bech32 checksum is not a valid P2MR address, and software that
+parses addresses (nodes, explorers, wallets) must reject it instead of turning it
+into `OP_2 <32 bytes>`. Regtest addresses use the `bcrt` prefix, never `bc`.
+Software that shows the script tree of an address from revealed spends must only
+use a spend whose Merkle root, computed from the script, leaf version and branch,
+equals the 32-byte program of that address. Before activation, any witness v2
+output can be spent without this check, so such spends say nothing about the tree
+the address commits to.
+
 Leaf and branch hashes are those of BIP 341 (`TapLeaf` and `TapBranch` tagged
 hashes). There is no internal key and no tweak.
 
