@@ -94,6 +94,12 @@ constexpr Element ParseHex(std::string_view hex)
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
+//
+// The quadratic twist has order 2^522 - n = 5 * 7 * 69697531 * 635884237 * q,
+// where q is a 461-bit prime (about 2^460.57). The four small factors multiply
+// to about 2^60.43, and attacking the twist by Pollard's rho on the q part costs
+// about 2^230.29 operations. This is a property of the published curve, not a
+// specification defect.
 constexpr Element CURVE_B{ParseHex(
     "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef1"
     "09e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b50"
