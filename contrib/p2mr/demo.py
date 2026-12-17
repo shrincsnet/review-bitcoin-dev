@@ -15,7 +15,8 @@ SHRINCS + P-521 + secp256k1 signature, a P-521 signature and a hybrid
 P-521 + secp256k1 signature, back to the wallet. Between the steps it waits for a block, or runs
 --mine-cmd to make one.
 
-WARNING: the keys come from fixed strings and the signers are the test-only ones
+WARNING: the P-521 and secp256k1 keys come from fixed strings, the SHRINCS keys from
+fixed strings plus per-run random bytes, and the signers are the test-only ones
 of the functional test framework. Do not use this on a network of value.
 """
 import argparse
@@ -73,11 +74,21 @@ def main():
         except json.JSONDecodeError:
             return out.stdout.strip()
 
-    def next_block():
+    def next_block(txids=(), timeout=600):
+        """Wait for a new block, and for every txid in txids to be confirmed."""
         height = cli("getblockcount")
         if args.mine_cmd:
             subprocess.run(args.mine_cmd, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while cli("getblockcount") == height:
+        deadline = time.monotonic() + timeout
+        while True:
+            if cli("getblockcount") > height:
+                pending = [t for t in txids if cli("gettransaction", t)["confirmations"] < 1]
+                if not pending:
+                    return
+            else:
+                pending = list(txids)
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"no block confirming {pending or 'a new block'} within {timeout} seconds")
             time.sleep(1)
 
     tripwire = cli("getp2mrtripwireinfo")
@@ -85,9 +96,14 @@ def main():
         sys.exit("P2MR is not active on this network: see doc/p2mr-pqc.md")
 
     print("Generating keys")
-    shrincs_key = ShrincsKey(b"demo shrincs", depth=16)
-    hybrid_shrincs_key = ShrincsKey(b"demo hybrid", depth=16)
-    hybrid_secp256k1_shrincs_key = ShrincsKey(b"demo hybrid secp256k1", depth=16)
+    # A SHRINCS key signs statefully with one-time leaves, and the signer here
+    # does not persist its counter: it restarts at leaf 0 on every run. Mix fresh
+    # randomness into the seeds so that a second run never signs a different
+    # message under a leaf an earlier run already used.
+    run_id = os.urandom(16)
+    shrincs_key = ShrincsKey(b"demo shrincs" + run_id, depth=16)
+    hybrid_shrincs_key = ShrincsKey(b"demo hybrid" + run_id, depth=16)
+    hybrid_secp256k1_shrincs_key = ShrincsKey(b"demo hybrid secp256k1" + run_id, depth=16)
     p521_seckey, p521_pubkey = p521.generate_key(b"demo p521")
     secp256k1_seckey, secp256k1_pubkey = generate_secp256k1_key(b"demo secp256k1")
     tree = p2mr_construct([
@@ -112,16 +128,22 @@ def main():
         del signers["p521"]
         del signers["p521_secp256k1"]
 
-    # One payment per leaf to spend through.
-    outpoints = []
-    for _ in signers:
-        txid = cli("sendtoaddress", address, f"{AMOUNT / 100_000_000:.8f}")
-        funding = cli("decoderawtransaction", cli("gettransaction", txid)["hex"])
-        n, = [vout["n"] for vout in funding["vout"] if vout["scriptPubKey"]["hex"] == tree.scriptPubKey.hex()]
-        outpoints.append(COutPoint(int(txid, 16), n))
-        print(f"Paid {AMOUNT} sat to it in {txid}")
+    # One payment per leaf to spend through, all in a single transaction. (sendmany
+    # cannot pay one address several times, so build the outputs as a list.)
+    outputs = [{address: round(AMOUNT / 100_000_000, 8)} for _ in signers]
+    raw = cli("createrawtransaction", "[]", json.dumps(outputs))
+    raw = cli("fundrawtransaction", raw)["hex"]
+    signed = cli("signrawtransactionwithwallet", raw)
+    if not signed["complete"]:
+        sys.exit("the wallet could not sign the funding transaction")
+    funding_txid = cli("sendrawtransaction", signed["hex"])
+    funding = cli("decoderawtransaction", signed["hex"])
+    ns = [vout["n"] for vout in funding["vout"] if vout["scriptPubKey"]["hex"] == tree.scriptPubKey.hex()]
+    assert len(ns) == len(signers), "unexpected number of P2MR outputs in the funding transaction"
+    outpoints = [COutPoint(int(funding_txid, 16), n) for n in ns]
+    print(f"Paid {AMOUNT} sat to it, {len(ns)} times, in {funding_txid}")
     print("Waiting for a block")
-    next_block()
+    next_block([funding_txid])
 
     spent = CTxOut(AMOUNT, tree.scriptPubKey)
     back = bytes.fromhex(cli("getaddressinfo", cli("getnewaddress"))["scriptPubKey"])
@@ -139,10 +161,7 @@ def main():
         txids.append(txid)
         print(f"Spent through the {name} leaf in {txid}: a {len(sig)}-byte signature, {tx.get_vsize()} vbytes")
     print("Waiting for a block")
-    next_block()
-    for txid in txids:
-        confirmations = cli("gettransaction", txid)["confirmations"]
-        assert confirmations >= 1, f"{txid} is not in a block"
+    next_block(txids)
     print(f"All {len(txids)} spends are in a block")
 
 
