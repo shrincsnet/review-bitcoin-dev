@@ -308,4 +308,48 @@ BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
 }
 
+BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf_edge_cases)
+{
+    CMutableTransaction mtx;
+    mtx.vin.resize(1);
+    auto& stack{mtx.vin[0].scriptWitness.stack};
+    const std::vector<unsigned char> ecc_control{P2MR_LEAF_ECC | 1};
+
+    // A multi-byte annex after an ECC control block is stripped by looking at its first byte only.
+    stack = {{}, ecc_control};
+    stack.push_back(std::vector<unsigned char>{ANNEX_TAG, 0x01, 0x02});
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{mtx}));
+
+    // An empty final item is not an annex: the control block is then empty, so there is no match.
+    stack = {{}, ecc_control, {}};
+    BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+    // Two empty items: the empty control block has the wrong length.
+    stack = {{}, {}};
+    BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+
+    // Control blocks of lengths that are neither 1 nor 0 modulo 32 do not match, even with the ECC leaf version.
+    for (const size_t size : {2U, 34U, 66U}) {
+        stack = {{}, std::vector<unsigned char>(size, P2MR_LEAF_ECC)};
+        BOOST_CHECK_MESSAGE(!MaySpendP2MREccLeaf(CTransaction{mtx}), size);
+    }
+    // A control block of 33 bytes (one tree node) does match.
+    stack = {{}, std::vector<unsigned char>(33, P2MR_LEAF_ECC)};
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{mtx}));
+}
+
+BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf_later_input)
+{
+    // Every input is looked at: only a later one may spend through the ECC leaf version.
+    CMutableTransaction mtx;
+    mtx.vin.resize(3);
+    mtx.vin[0].scriptWitness.stack = {};
+    mtx.vin[1].scriptWitness.stack = {{}, {P2MR_LEAF_PQC | 1}};
+    BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+    mtx.vin[2].scriptWitness.stack = {{}, {P2MR_LEAF_ECC | 1}};
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{mtx}));
+    // An input with a control block of the wrong size does not stop the search.
+    mtx.vin[1].scriptWitness.stack = {{}, std::vector<unsigned char>(64, P2MR_LEAF_ECC)};
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{mtx}));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
