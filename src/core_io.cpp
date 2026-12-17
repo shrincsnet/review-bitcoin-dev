@@ -56,7 +56,11 @@ private:
 public:
     OpCodeParser()
     {
-        for (unsigned int op = 0; op <= MAX_OPCODE; ++op) {
+        for (unsigned int op = 0; op <= 0xff; ++op) {
+            // Opcodes above MAX_OPCODE are only recognized when they have an assigned name
+            if (op > MAX_OPCODE && !IsAboveMaxNamedOpcode(static_cast<opcodetype>(op))) {
+                continue;
+            }
             // Allow OP_RESERVED to get into mapOpNames
             if (op < OP_NOP && op != OP_RESERVED) {
                 continue;
