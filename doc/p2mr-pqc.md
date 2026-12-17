@@ -181,6 +181,42 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+#### Notes on the P-521 parameters
+
+These notes record what the analysis of the curve parameters does and does not
+show.
+
+- **Shared nonce and key across curves.** Using the same nonce and key for a
+  Schnorr and an ECDSA signature modulo the *same* order allows a closed-form key
+  recovery, so a signer must never do that. Using the same integers `d` and `k`
+  on curves of different, coprime orders does not leak residues of `d`: each
+  equation hides an unknown multiple of its own order, so cancelling the nonce
+  gives no valid residue of `d` modulo either order. (With orders 5 and 7 and
+  `d = 2`, the elimination gives 0 and 4, which combine to 25, not 2.)
+- **Smoothness.** Any density claim must state the smoothness bound `B`. The
+  conditional density of a `B`-smooth sextic-twist order is about
+  `6 * ln(p) * rho(521 / log2 B)`. At `B = 2^44` that is about 5.7e-11, above
+  2^-35, at about 2^22 generic work; the crossing is near `B = 2^43.4`. At
+  `B = 2^64` it is higher still. No universal "no such weakness class" statement
+  is made.
+- **Forging `s = 0`.** Someone who does not know the key needs about 2^521 hash
+  queries. A key holder fixes `r` and `P`, which fixes the one challenge value
+  that gives `s = 0`, and then searches for a message hashing to that 512-bit
+  value: about 2^512 queries. Both are infeasible.
+- **Twist optimization.** Treating all 1,136 seeds as independent 522-bit twist
+  orders is the wrong sample: only 584 are admissible, and the curve order must
+  also be prime. The joint probability that the order and its twist order are
+  both prime is about 4.40e-6 per curve, or about 0.257% over 584 curves. The
+  observed twist is consistent with picking the first hit, but this does not
+  exclude twist optimization.
+- **Cheon-style attacks on the twist.** A smooth divisor of `q_twist - 1` exists
+  (`d = 5,412,418,062`) that brings the literal cost to about 2^214.12, below
+  `sqrt(q_twist)` = 2^230.29. So the literal answer is yes, but no attack comes
+  close to `q_twist^(1/4)`, and the twist group is not reachable by this code.
+- **LiftX.** `LiftX` returns only points of the curve `E(+b)`. It does not admit
+  the twist group. An `x` that is valid on both curves, such as `x = 4`, is
+  accepted and lifts to an `E(+b)` point.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
