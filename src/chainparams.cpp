@@ -70,8 +70,8 @@ static void HandleDeploymentArgs(const ArgsManager& args, CChainParams::Deployme
         }
         vbparams.timeout = *timeout;
         if (vDeploymentParams.size() >= 4) {
-            const auto min_activation_height{ToIntegral<int64_t>(vDeploymentParams[3])};
-            if (!min_activation_height) {
+            const auto min_activation_height{ToIntegral<int32_t>(vDeploymentParams[3])};
+            if (!min_activation_height || *min_activation_height < 0) {
                 throw std::runtime_error(strprintf("Invalid min_activation_height (%s)", vDeploymentParams[3]));
             }
             vbparams.min_activation_height = *min_activation_height;
@@ -120,14 +120,22 @@ void ReadSigNetArgs(const ArgsManager& args, CChainParams::SigNetOptions& option
         }
         options.challenge.emplace(*val);
     }
-    if (const auto value{args.GetIntArg("-signetblocktime")}) {
-        if (!args.IsArgSet("-signetchallenge")) {
+    if (const auto raw_value{args.GetArg("-signetblocktime")}) {
+        if (!options.challenge) {
             throw std::runtime_error("-signetblocktime needs a custom signet: set -signetchallenge.");
         }
+        const auto value{ToIntegral<int64_t>(*raw_value)};
+        if (!value) {
+            throw std::runtime_error(strprintf("-signetblocktime must be an integer number of seconds, not '%s'.", *raw_value));
+        }
         // The retarget period stays two weeks, and has to be a whole number of blocks.
+        // The lower bound keeps pruned block relay and retargeting well-behaved;
+        // the upper bound keeps at least a few blocks per retarget period.
         constexpr int64_t TIMESPAN{14 * 24 * 60 * 60};
-        if (*value <= 0 || *value > TIMESPAN || TIMESPAN % *value != 0) {
-            throw std::runtime_error(strprintf("-signetblocktime must be a number of seconds that divides two weeks, not '%d'.", *value));
+        constexpr int64_t MIN_SPACING{15};
+        constexpr int64_t MAX_SPACING{302400};
+        if (*value < MIN_SPACING || *value > MAX_SPACING || TIMESPAN % *value != 0) {
+            throw std::runtime_error(strprintf("-signetblocktime must be a number of seconds between %d and %d that divides two weeks, not '%d'.", MIN_SPACING, MAX_SPACING, *value));
         }
         options.pow_target_spacing = *value;
     }
