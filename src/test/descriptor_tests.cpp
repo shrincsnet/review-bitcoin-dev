@@ -15,6 +15,7 @@
 #include <optional>
 #include <regex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace util::hex_literals;
@@ -604,6 +605,39 @@ void CheckInferDescriptor(const std::string& script_hex, const std::string& expe
 }
 
 BOOST_FIXTURE_TEST_SUITE(descriptor_tests, BasicTestingSetup)
+
+// Expanding one shared, non-ranged musig() descriptor from several threads must be safe
+// (the aggregate key is cached lazily inside a const method). Most useful under TSAN.
+BOOST_AUTO_TEST_CASE(musig_concurrent_expand)
+{
+    FlatSigningProvider keys;
+    std::string error;
+    auto descs = Parse("tr(musig(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798,02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5))", keys, error);
+    BOOST_REQUIRE_MESSAGE(!descs.empty(), error);
+    const Descriptor& desc = *descs.at(0);
+
+    constexpr size_t NUM_THREADS{8};
+    std::vector<bool> ok(NUM_THREADS, false);
+    std::vector<std::vector<CScript>> results(NUM_THREADS);
+    {
+        std::vector<std::thread> threads;
+        for (size_t i = 0; i < NUM_THREADS; ++i) {
+            threads.emplace_back([&, i] {
+                FlatSigningProvider provider, out;
+                std::vector<CScript> spks;
+                bool res = desc.Expand(0, provider, spks, out);
+                results[i] = std::move(spks);
+                ok[i] = res;
+            });
+        }
+        for (auto& t : threads) t.join();
+    }
+    for (size_t i = 0; i < NUM_THREADS; ++i) {
+        BOOST_CHECK(ok[i]);
+        BOOST_CHECK_EQUAL(results[i].size(), 1U);
+        BOOST_CHECK(results[i] == results[0]);
+    }
+}
 
 BOOST_AUTO_TEST_CASE(descriptor_test)
 {
