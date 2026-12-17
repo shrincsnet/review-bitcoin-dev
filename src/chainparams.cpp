@@ -125,6 +125,11 @@ void ReadSigNetArgs(const ArgsManager& args, CChainParams::SigNetOptions& option
             throw std::runtime_error("-signetblocktime needs a custom signet: set -signetchallenge.");
         }
         // The retarget period stays two weeks, and has to be a whole number of blocks.
+        // This means the number of blocks per difficulty epoch is TIMESPAN / *value,
+        // which is not always 2016 (e.g. 8064 at 150s, or 1008 or fewer at 1200s or more).
+        // External tools such as block explorers must derive the epoch length from the
+        // configured block time rather than assuming 2016 blocks, and must not assume
+        // that difficulty changes by at most one 4x step per epoch.
         constexpr int64_t TIMESPAN{14 * 24 * 60 * 60};
         if (*value <= 0 || *value > TIMESPAN || TIMESPAN % *value != 0) {
             throw std::runtime_error(strprintf("-signetblocktime must be a number of seconds that divides two weeks, not '%d'.", *value));
