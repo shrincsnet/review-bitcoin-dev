@@ -172,6 +172,15 @@ util::Expected<std::optional<TxoSpender>, std::string> TxoSpenderIndex::FindSpen
         if (const auto spender{ReadTransaction(key.pos)}) {
             for (const auto& input : spender->tx->vin) {
                 if (input.prevout == txo) {
+                    // Entries can outlive their block (e.g. a reorg after an unclean
+                    // shutdown), so only report spenders on the active chain.
+                    bool on_active_chain{false};
+                    {
+                        LOCK(cs_main);
+                        const CBlockIndex* pindex{m_chainstate->m_blockman.LookupBlockIndex(spender->block_hash)};
+                        on_active_chain = pindex && m_chainstate->m_chain[pindex->nHeight] == pindex;
+                    }
+                    if (!on_active_chain) break;
                     return std::optional{*spender};
                 }
             }

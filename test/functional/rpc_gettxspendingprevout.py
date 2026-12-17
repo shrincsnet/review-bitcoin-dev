@@ -125,6 +125,9 @@ class GetTxSpendingPrevoutTest(BitcoinTestFramework):
         self.log.info("Missing txid")
         assert_raises_rpc_error(-3, "Missing txid", node0.gettxspendingprevout, [{'vout' : 3}])
 
+        self.log.info("Null option values are treated as unset")
+        assert_equal(node0.gettxspendingprevout([prevout(txidH, vout=0)], {"mempool_only": None, "return_spending_tx": None}), [unspent_out(txidH, vout=0)])
+
         blockhash = self.generate(self.wallet, 1)[0]
         # spending transactions are found in the index of nodes 0 and 1 but not node 2
         for node in [node0, node1]:
@@ -195,9 +198,10 @@ class GetTxSpendingPrevoutTest(BitcoinTestFramework):
         assert tx1["txid"] not in node0_mempool
         assert tx2["txid"] not in node0_mempool
 
-        # tx2 is not in the mempool anymore, but still in txospender index which has not been rewound yet
+        # tx2 is not in the mempool anymore, and its block is no longer on the active chain, so the
+        # index must not report it even though the entry has not been rewound yet
         result = node0.gettxspendingprevout([prevout(tx1['txid'], vout=0)], return_spending_tx=True)
-        assert_equal(result, [spent_out_in_block(tx1['txid'], vout=0, spending_tx_id=tx2["txid"], blockhash=blockhash, spending_tx=tx2['hex'])])
+        assert_equal(result, [unspent_out(tx1['txid'], vout=0)])
 
         txinfo = node0.getrawtransaction(tx2["txid"], verbose = True, blockhash = blockhash)
         assert_equal(txinfo["confirmations"], 0)

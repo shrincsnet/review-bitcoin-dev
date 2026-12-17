@@ -1015,8 +1015,8 @@ static RPCMethod gettxspendingprevout()
                                 {"return_spending_tx", UniValueType(UniValue::VBOOL)},
                             }, /*fAllowNull=*/true, /*fStrict=*/true);
 
-            const bool mempool_only{options.exists("mempool_only") ? options["mempool_only"].get_bool() : !g_txospenderindex};
-            const bool return_spending_tx{options.exists("return_spending_tx") ? options["return_spending_tx"].get_bool() : false};
+            const bool mempool_only{!options.find_value("mempool_only").isNull() ? options["mempool_only"].get_bool() : !g_txospenderindex};
+            const bool return_spending_tx{!options.find_value("return_spending_tx").isNull() ? options["return_spending_tx"].get_bool() : false};
 
             // Worklist of outpoints to resolve
             struct Entry {
