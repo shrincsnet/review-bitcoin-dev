@@ -93,6 +93,7 @@ class BumpFeeTest(BitcoinTestFramework):
         self.test_invalid_parameters(rbf_node, peer_node, dest_address)
         test_segwit_bumpfee_succeeds(self, rbf_node, dest_address)
         test_nonrbf_bumpfee_succeeds(self, peer_node, dest_address)
+        test_bumpfee_preserves_truc_version(self, rbf_node, dest_address)
         test_notmine_bumpfee(self, rbf_node, peer_node, dest_address)
         test_bumpfee_with_descendant_fails(self, rbf_node, rbf_node_address, dest_address)
         test_bumpfee_with_abandoned_descendant_succeeds(self, rbf_node, rbf_node_address, dest_address)
@@ -303,6 +304,20 @@ class BumpFeeTest(BitcoinTestFramework):
         assert_fee_amount(bumped["fee"], bumped_tx["decoded"]["vsize"], Decimal(20) / Decimal(1e8) * 1000)
 
         wallet.unloadwallet()
+
+def test_bumpfee_preserves_truc_version(self, rbf_node, dest_address):
+    self.log.info('Test that bumpfee and psbtbumpfee keep version 3 for TRUC transactions')
+    parent_id = rbf_node.send(outputs={dest_address: 0.0005}, options={"version": 3})["txid"]
+    assert_equal(rbf_node.getrawtransaction(parent_id, True)["version"], 3)
+
+    bumped_psbt = rbf_node.psbtbumpfee(parent_id)
+    assert_equal(rbf_node.decodepsbt(bumped_psbt["psbt"])["tx"]["version"], 3)
+
+    bumped = rbf_node.bumpfee(parent_id)
+    assert bumped["txid"] in rbf_node.getrawmempool()
+    assert_equal(rbf_node.getrawtransaction(bumped["txid"], True)["version"], 3)
+    self.clear_mempool()
+
 
 def test_simple_bumpfee_succeeds(self, mode, rbf_node, peer_node, dest_address):
     self.log.info('Test simple bumpfee: {}'.format(mode))
