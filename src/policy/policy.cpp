@@ -357,6 +357,12 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 if (control_block.empty()) return false; // Empty control block is invalid
                 if ((control_block[0] & TAPROOT_LEAF_MASK) == TAPROOT_LEAF_TAPSCRIPT) {
                     // Leaf version 0xc0 (aka Tapscript, see BIP 342)
+                    // Note: this is a plain size comparison and does not copy or
+                    // disassemble the leaf script. If an exemption that needs to
+                    // inspect the script is ever added, only do so lazily, for
+                    // items larger than MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE and
+                    // at most 5778 bytes, and parse the script in place from the
+                    // witness stack instead of copying it into a CScript.
                     for (const auto& item : stack) {
                         if (item.size() > MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE) return false;
                     }
