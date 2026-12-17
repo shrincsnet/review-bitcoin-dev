@@ -555,6 +555,32 @@ void CheckMultipath(const std::string& prv,
     desc->Expand(0, prov, out_scripts, out);
 }
 
+BOOST_AUTO_TEST_CASE(p2sh_max_satisfaction_weight_push_prefix)
+{
+    const std::string k1{"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"};
+    const std::string k2{"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"};
+    const std::string k3{"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"};
+
+    FlatSigningProvider provider;
+    std::string error;
+    // 2 keys: redeem script is 71 bytes, pushed with a 1-byte prefix.
+    auto small = Parse("sh(multi(1," + k1 + "," + k2 + "))", provider, error);
+    BOOST_REQUIRE_MESSAGE(!small.empty(), error);
+    // 3 keys: redeem script is 105 bytes, pushed with OP_PUSHDATA1 (2-byte prefix).
+    auto large = Parse("sh(multi(1," + k1 + "," + k2 + "," + k3 + "))", provider, error);
+    BOOST_REQUIRE_MESSAGE(!large.empty(), error);
+
+    BOOST_CHECK_EQUAL(*small[0]->ScriptSize(), 71U);
+    BOOST_CHECK_EQUAL(*large[0]->ScriptSize(), 105U);
+
+    const auto small_weight = small[0]->MaxSatisfactionWeight(true);
+    const auto large_weight = large[0]->MaxSatisfactionWeight(true);
+    BOOST_REQUIRE(small_weight && large_weight);
+    // Satisfaction data is the same for both (1-of-n); only the redeem script push differs:
+    // (105 + 2) - (71 + 1) = 35 bytes, all non-witness, so 35 * 4 weight units.
+    BOOST_CHECK_EQUAL(*large_weight - *small_weight, 35 * 4);
+}
+
 void CheckInferDescriptor(const std::string& script_hex, const std::string& expected_desc, const std::vector<std::string>& hex_scripts, const std::vector<std::pair<std::string, std::string>>& origin_pubkeys)
 {
     std::vector<unsigned char> script_bytes{ParseHex(script_hex)};
