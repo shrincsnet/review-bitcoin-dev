@@ -390,11 +390,19 @@ void PSBTInput::FromSignatureData(const SignatureData& sigdata)
     if (!sigdata.tr_spenddata.merkle_root.IsNull()) {
         m_tap_merkle_root = sigdata.tr_spenddata.merkle_root;
     }
-    for (const auto& [leaf_script, control_block] : sigdata.tr_spenddata.scripts) {
-        m_tap_scripts.emplace(leaf_script, control_block);
+    // Add control blocks by their serialized key (BIP 371) so duplicate keys are never emitted.
+    std::set<std::vector<unsigned char>> seen_control_blocks;
+    for (const auto& [_, existing_control_blocks] : m_tap_scripts) {
+        seen_control_blocks.insert(existing_control_blocks.begin(), existing_control_blocks.end());
+    }
+    for (const auto& [leaf_script, control_blocks] : sigdata.tr_spenddata.scripts) {
+        for (const auto& control_block : control_blocks) {
+            if (seen_control_blocks.insert(control_block).second) m_tap_scripts[leaf_script].insert(control_block);
+        }
     }
     for (const auto& [pubkey, leaf_origin] : sigdata.taproot_misc_pubkeys) {
-        m_tap_bip32_paths.emplace(pubkey, leaf_origin);
+        auto [path_it, inserted] = m_tap_bip32_paths.emplace(pubkey, leaf_origin);
+        if (!inserted) path_it->second.first.insert(leaf_origin.first.begin(), leaf_origin.first.end());
     }
     m_musig2_participants.insert(sigdata.musig2_pubkeys.begin(), sigdata.musig2_pubkeys.end());
     for (const auto& [agg_key_lh, pubnonces] : sigdata.musig2_pubnonces) {
