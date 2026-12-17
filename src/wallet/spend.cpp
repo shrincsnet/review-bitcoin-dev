@@ -274,6 +274,7 @@ util::Result<CoinsResult> FetchSelectedInputs(const CWallet& wallet, const CCoin
             input_bytes = GetVirtualTransactionSize(input_bytes, 0, 0);
         }
         CTxOut txout;
+        bool is_unconfirmed_truc{false};
         if (auto txo = wallet.GetTXO(outpoint)) {
             txout = txo->GetTxOut();
             if (input_bytes == -1) {
@@ -281,6 +282,7 @@ util::Result<CoinsResult> FetchSelectedInputs(const CWallet& wallet, const CCoin
             }
             const CWalletTx& parent_tx = txo->GetWalletTx();
             if (wallet.GetTxDepthInMainChain(parent_tx) == 0) {
+                is_unconfirmed_truc = parent_tx.GetTx()->version == TRUC_VERSION;
                 if (parent_tx.GetTx()->version == TRUC_VERSION && coin_control.m_version != TRUC_VERSION) {
                     return util::Error{strprintf(_("Can't spend unconfirmed version 3 pre-selected input with a version %d tx"), coin_control.m_version)};
                 } else if (coin_control.m_version == TRUC_VERSION && parent_tx.GetTx()->version != TRUC_VERSION) {
@@ -303,6 +305,12 @@ util::Result<CoinsResult> FetchSelectedInputs(const CWallet& wallet, const CCoin
 
         if (input_bytes == -1) {
             return util::Error{strprintf(_("Not solvable pre-selected input %s"), outpoint.ToString())}; // Not solvable, can't estimate size for fee
+        }
+
+        // An unconfirmed version 3 parent means the spending transaction is a v3 child,
+        // which can be at most TRUC_CHILD_MAX_VSIZE. An input larger than that can never relay.
+        if (is_unconfirmed_truc && input_bytes > TRUC_CHILD_MAX_VSIZE) {
+            return util::Error{strprintf(_("Pre-selected input %s is too large to spend in an unconfirmed version 3 child transaction"), outpoint.ToString())};
         }
 
         /* Set some defaults for depth, solvable, safe, time, and from_me as these don't matter for preset inputs since no selection is being done. */
