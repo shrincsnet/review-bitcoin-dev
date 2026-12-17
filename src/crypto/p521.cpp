@@ -91,6 +91,27 @@ constexpr Element ParseHex(std::string_view hex)
     return out;
 }
 
+// Notes on generic attack costs against this curve (informational only):
+//
+// - Special number field sieve: p = 2^521 - 1 is p = f(2^104) for
+//   f(x) = 2x^5 - 1, which is irreducible (x^5 - 2 is Eisenstein at 2). The
+//   sieve therefore applies with the constant c = (32/9)^(1/3), not the
+//   general-purpose (64/9)^(1/3). In the usual L[1/3] cost model the k = 1
+//   cost is about 2^51.14, and the cost of the k-th extension field crosses
+//   2^128 near k = 8.45 and 2^260.5 near k = 48.11. Extension-field figures
+//   need the matching extension-field model. The order of p modulo n is at
+//   least 2^42.6, far above these k, so the curve is not affected.
+// - Semaev-style relation search: p/B (B being the factor base size) is the
+//   cost of the naive method of fixing all but one point and solving for the
+//   last. It is not a lower bound. Storing all pair sums of factor base
+//   points (memory proportional to the number of stored pairs) collects
+//   relations in about 2^347 operations for 3 and 4 summands. This is still
+//   above the cost of Pollard rho, about 2^260.5.
+// - Wagner k-tree estimate: with x = log2(k), x + 512 / (1 + x) is below
+//   log2(sqrt(pi * n / 4)) = 260.326 only for integers 2 <= k < 2^258.351848.
+//   For k = 2^259 it gives 260.969 > 260.326. The estimate ignores memory and
+//   list sizes, so it is a heuristic.
+//
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
