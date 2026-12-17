@@ -139,6 +139,10 @@ static constexpr unsigned int MAX_STANDARD_P2MR_ECC_STACK_ITEM_SIZE{197};
 /**
  * Script verification flags of the Pay-to-Merkle-Root rules. They are consensus rules of
  * the networks that deploy P2MR, and are added to the standard flags there.
+ *
+ * Note that these rules do not require minimal data pushes in leaf scripts, so a
+ * consensus-valid leaf script may push keys or thresholds non-minimally. Code that
+ * parses leaf scripts outside of consensus must accept such scripts as well.
  */
 inline constexpr script_verify_flags P2MR_SCRIPT_VERIFY_FLAGS{SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED};
 
