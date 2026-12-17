@@ -154,3 +154,22 @@ class TestFrameworkP521(unittest.TestCase):
                 bad = bytearray(sig)
                 bad[pos] ^= 1
                 self.assertFalse(verify_schnorr(pubkey, bytes(bad), msg))
+
+    def test_noncanonical_r(self):
+        # Secret key 1, nonce 1: the signature is (r, 1 + e). Only r < p can reject r >= p.
+        pubkey = GX.to_bytes(ELEMENT_SIZE, 'big')
+        msg = bytes(32)
+
+        def sign_with_r(r):
+            r_bytes = r.to_bytes(ELEMENT_SIZE, 'big')
+            e = int.from_bytes(tagged_hash("P521Schnorr/challenge", r_bytes + pubkey + msg), 'big')
+            return r_bytes + ((1 + e) % ORDER).to_bytes(ELEMENT_SIZE, 'big')
+
+        self.assertTrue(verify_schnorr(pubkey, sign_with_r(GX), msg))
+        self.assertFalse(verify_schnorr(pubkey, sign_with_r(GX + P), msg))
+        self.assertFalse(verify_schnorr(pubkey, sign_with_r(GX + 2**521), msg))
+
+    def test_largest_field_element(self):
+        # p - 1 is a valid X coordinate: b + 2 is a square.
+        self.assertIsNotNone(lift_x(P - 1))
+        self.assertIsNone(lift_x(P))
