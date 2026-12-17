@@ -29,7 +29,7 @@ inline constexpr size_t STATEFUL_SIGNATURE_SIZE_MAX{4619};
 inline constexpr size_t STATELESS_SIGNATURE_SIZE{5777};
 /** Largest signature of either kind. */
 inline constexpr size_t SIGNATURE_SIZE_MAX{STATELESS_SIGNATURE_SIZE};
-/** Largest context string. */
+/** Largest context string. The context length is encoded in one byte, so this must stay <= 255. */
 inline constexpr size_t CONTEXT_SIZE_MAX{255};
 
 /**
