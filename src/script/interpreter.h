@@ -258,6 +258,12 @@ inline constexpr size_t TAPROOT_CONTROL_MAX_NODE_COUNT = 128;
 inline constexpr size_t TAPROOT_CONTROL_MAX_SIZE = TAPROOT_CONTROL_BASE_SIZE + TAPROOT_CONTROL_NODE_SIZE * TAPROOT_CONTROL_MAX_NODE_COUNT;
 
 //! A P2MR control block is a Taproot one without the internal key.
+//! A valid one is 1 + 32*m bytes long, with m in [0, 128] (so at most P2MR_CONTROL_MAX_SIZE
+//! bytes), and its first byte has bit 0 set: the leaf version is that byte masked with
+//! TAPROOT_LEAF_MASK (0xfe), so 0xc3 and 0xc5 select the 0xc2 and 0xc4 leaf versions.
+//! Tools that classify or draw P2MR spends (for example block explorers) should apply the
+//! same rules, and should not expand a Merkle path with repeated sibling hashes into a tree
+//! with 2^m nodes.
 inline constexpr size_t P2MR_CONTROL_BASE_SIZE = 1;
 inline constexpr size_t P2MR_CONTROL_MAX_SIZE = P2MR_CONTROL_BASE_SIZE + TAPROOT_CONTROL_NODE_SIZE * TAPROOT_CONTROL_MAX_NODE_COUNT;
 
