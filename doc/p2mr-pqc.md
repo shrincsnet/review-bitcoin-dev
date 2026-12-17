@@ -181,6 +181,29 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+### Where the P-521 curve constant comes from
+
+The constant `b` of secp521r1 is derived from a published seed `S` with the
+FIPS 186 seed expansion. For a field of `l = 521` bits, `v = 3` and the first
+block keeps `w = l - 160v - 1 = 40` bits:
+
+    H_i = SHA-1((S + i) mod 2^160)
+    W_0 = the rightmost 40 bits of H_0;  W_i = H_i for i = 1, 2, 3
+    c   = W_0 || W_1 || W_2 || W_3
+
+So `c` has 520 bits (40 + 3 x 160), not 521. A seed is admissible when its `c`
+yields a `b` with `c * b^2 = -27 (mod p)`. With this expansion, 583 seeds in
+`S_0..S_1134` are admissible and the published seed `S_1135` is the 584th. Use
+`k = 583` for any estimate over the seeds before `S_1135`.
+
+A recount that keeps 41 bits of `H_0` (568 admissible seeds before `S_1135`,
+569 counting it) is not the standard expansion and should not be used. The
+published seed cannot tell the two widths apart, because bit 40 of
+`SHA-1(S_1135)` is zero.
+
+Because `c < 2^520`, finding a seed that produces a chosen `b` costs about
+2^520 SHA-1 evaluations, and any target of 2^520 or more is unreachable.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
