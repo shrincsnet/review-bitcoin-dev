@@ -160,6 +160,14 @@ enum class script_verify_flag_name : uint8_t {
 };
 using enum script_verify_flag_name;
 
+/**
+ * All script verification flags that belong to the Pay-to-Merkle-Root rules. This is the
+ * single definition shared by consensus (block script flags) and policy (the mask applied
+ * to the tip's flags). When adding a new P2MR flag to script_verify_flag_name, add it to
+ * this constant too, so that it cannot end up enforced in only one of the two places.
+ */
+inline constexpr script_verify_flags P2MR_CONSENSUS_SCRIPT_VERIFY_FLAGS{SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED};
+
 inline constexpr int MAX_SCRIPT_VERIFY_FLAGS_BITS = static_cast<int>(SCRIPT_VERIFY_END_MARKER);
 
 // assert there is still a spare bit
