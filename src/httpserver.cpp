@@ -431,8 +431,20 @@ bool HTTPRequest::LoadHeaders(LineReader& reader)
 bool HTTPRequest::LoadBody(LineReader& reader)
 {
     // https://httpwg.org/specs/rfc9112.html#message.body
-    auto transfer_encoding_header = m_headers.FindFirst("Transfer-Encoding");
-    if (transfer_encoding_header && ToLower(transfer_encoding_header.value()) == "chunked") {
+    // A message with Transfer-Encoding must never be framed by Content-Length,
+    // and we only support a single "chunked" coding. Anything else is ambiguous
+    // and is rejected to avoid request smuggling.
+    const auto transfer_encoding_values{m_headers.FindAll("Transfer-Encoding")};
+    if (!transfer_encoding_values.empty()) {
+        if (!m_headers.FindAll("Content-Length").empty()) {
+            throw std::runtime_error("Both Transfer-Encoding and Content-Length present");
+        }
+        if (transfer_encoding_values.size() != 1 ||
+            ToLower(std::string{transfer_encoding_values[0]}) != "chunked") {
+            throw std::runtime_error("Unsupported Transfer-Encoding");
+        }
+    }
+    if (!transfer_encoding_values.empty()) {
         // Transfer-Encoding: https://datatracker.ietf.org/doc/html/rfc7230.html#section-3.3.1
         // Chunked Transfer Coding: https://datatracker.ietf.org/doc/html/rfc7230.html#section-4.1
         // see evhttp_handle_chunked_read() in libevent http.c
@@ -605,8 +617,6 @@ void HTTPRequest::WriteReply(HTTPStatusCode status, std::span<const std::byte> r
 
 void HTTPRemoteClient::Send(const HTTPResponse& res, std::span<const std::byte> reply_body, bool keep_alive)
 {
-    m_keep_alive = keep_alive;
-
     // Serialize the response headers
     const std::string headers{res.StringifyHeaders()};
     const auto headers_bytes{std::as_bytes(std::span{headers})};
@@ -616,6 +626,9 @@ void HTTPRemoteClient::Send(const HTTPResponse& res, std::span<const std::byte> 
     {
         LOCK(m_send_mutex);
         send_buffer_was_empty = m_send_buffer.empty();
+        // Update together with the buffer so the I/O thread cannot observe this
+        // response's keep-alive value while draining an earlier response.
+        m_keep_alive = keep_alive;
         m_send_buffer.insert(m_send_buffer.end(), headers_bytes.begin(), headers_bytes.end());
 
         // We've been using std::span up until now but it is finally time to copy
