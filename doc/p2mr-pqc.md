@@ -181,6 +181,23 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+#### The order of P-521 and Cheon's attack
+
+The order `n` is just below `2^521`: `521 - log2(n)` is about `2^-261.96`.
+
+Cheon's attack applies to a different setting from plain discrete-log solving. It needs the attacker to be given `G`, `x*G` and also `x^d*G` for some `d` that divides `n - 1` (or `n + 1`, with a variant of the attack). Its cost is then about `sqrt(n/d) + sqrt(d)` group operations. Pohlig-Hellman does not describe it, and it cannot be used to claim that such a `d` costs nothing. For example, `d = 2^40` lowers the cost by 20 bits, from about `2^260.5` to about `2^240.5`, which is still far beyond classical reach.
+
+The known factors of `n - 1` and `n + 1` for the standard curve are:
+
+- `n - 1` is divisible by `790328 * 1458105463 * 1647781915921980690468599`. This `d` is about `2^130.48`, just under `n^(1/3)`. The Cheon cost is about `2^195.26`, a loss of about 65.24 bits from `sqrt(n)`.
+- `n + 1` is divisible by `450 * 22193543`. The Cheon cost is about `2^243.89`.
+
+The standard P-521 curve is therefore not the worst case that a smooth-divisor search would suggest, and larger divisors than `790328` or `450` alone are known. Those smaller divisors should not be quoted as the best available.
+
+This does not weaken the signatures described here. A P2MR Schnorr public key is only `x*G`: no signature, key or script exposes `x^d*G`, so Cheon's attack has no input to work with. Against the public keys the best known classical attack remains generic and costs about `2^260.5`.
+
+One claim from earlier analysis is withdrawn. "All prime factors of `N` are at most `sqrt(N)`" (the event Dickman's function counts) is not the same as "`N` has a divisor close to `sqrt(N)`". For example `N = 2 * 101^3` has only small prime factors, yet its best divisor not above `sqrt(N)` is `202`, which is far from `sqrt(N)`. So no cohort size or `2^131.25` cost can be derived from smoothness. How many curves have a divisor near `sqrt(N)` is an open, empirical question.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
