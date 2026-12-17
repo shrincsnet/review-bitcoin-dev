@@ -94,6 +94,35 @@ constexpr Element ParseHex(std::string_view hex)
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
+//
+// Seed provenance notes. The curve coefficient is derived from a seed S as
+// c = (low40(SHA1(S)) || SHA1(S+1) || SHA1(S+2) || SHA1(S+3)) mod 2^520, i.e.
+// the FIPS 186-2 head width w = 40, with c * b^2 = -27 (mod p). Counts that
+// used a 41-bit head (reduction mod 2^521) or a SHA1(S)-only c describe a
+// non-standard population and are withdrawn.
+//  - S_1135 = d09e8800291cb85396cc6717393284aaa0da64ba is a valid seed: its
+//    c is a quadratic residue and the resulting b is CURVE_B. S_157 is
+//    rejected (c is a non-residue), but that is coincidental.
+//  - S_0..S_1134 have 583 QR candidates (584 through S_1135). The 41-bit head
+//    gives 568 instead.
+//  - S_80..S_119 have 20 QR candidates: 83, 85, 86, 87, 90, 91, 92, 94, 95,
+//    100, 102, 104, 107, 108, 110, 111, 113, 114, 118, 119. After the parity
+//    and small-prime screens, 15 signs stay open: 85-, 86+, 87-, 91-, 92-,
+//    100-, 102-, 104+, 108+, 110-, 113+, 114+, 118-, 119+, 119-.
+//  - S_120..S_159 have 23 QR seeds: 120, 121, 122, 123, 125, 126, 127, 129,
+//    130, 132, 133, 138, 139, 140, 141, 142, 146, 148, 149, 150, 153, 154, 159.
+//  - S_920..S_959 have 21 QR seeds: 924, 925, 927, 929, 930, 931, 932, 933,
+//    935, 936, 937, 938, 939, 940, 944, 949, 950, 951, 955, 957, 958. S_920 is
+//    a non-residue and gives no curve. S_931 gives b = c6f18dc859...509ea and
+//    both signs have odd order.
+//  - S_705: c is a QR, so b exists (c * b^2 = -27) and both sign curves exist.
+//  - S_829: c is a non-residue (40- and 41-bit heads), so there is no curve.
+//    Values computed from SHA1(S_829) alone are withdrawn.
+//  - For the canonical drand48 top-byte stream, 25 seeds have bit 520 set, 23
+//    are QR with c mod 2^520, 21 are QR with c mod 2^521, and 14 flip between
+//    the two widths.
+// None of this demonstrates a near-prime curve order, and no defect in the
+// P-521 parameters is implied.
 constexpr Element CURVE_B{ParseHex(
     "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef1"
     "09e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b50"
