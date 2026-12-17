@@ -248,12 +248,9 @@ def trivial_challenge(spkhex):
     return False
 
 class Generate:
-    INTERVAL = 600.0*2016/2015 # 10 minutes, adjusted for the off-by-one bug
-
-
     def __init__(self, multiminer=None, ultimate_target=None, poisson=False, max_interval=1800,
                  standby_delay=0, backup_delay=0, set_block_time=None,
-                 poolid=None):
+                 poolid=None, block_interval=600):
         if multiminer is None:
             multiminer = (0, 1, 1)
         (self.multi_low, self.multi_high, self.multi_period) = multiminer
@@ -264,6 +261,9 @@ class Generate:
         self.backup_delay = backup_delay
         self.set_block_time = set_block_time
         self.poolid = poolid
+        # Target block interval, adjusted for the off-by-one bug in retargeting
+        blocks_per_period = 14 * 24 * 60 * 60 // block_interval
+        self.interval = float(block_interval) * blocks_per_period / (blocks_per_period - 1)
 
     def next_block_delta(self, last_nbits, last_hash):
         # strategy:
@@ -277,7 +277,7 @@ class Generate:
         retarget_factor = self.ultimate_target / current_target
         retarget_factor = max(0.25, min(retarget_factor, 4.0))
 
-        avg_interval = self.INTERVAL * retarget_factor
+        avg_interval = self.interval * retarget_factor
 
         if self.poisson:
             det_rand = int(last_hash[-8:], 16) * 2**-32
@@ -301,7 +301,7 @@ class Generate:
             self.action_time = now
             self.is_mine = True
         elif bestheader["height"] == 0:
-            time_delta = self.INTERVAL * 100 # plenty of time to mine 100 blocks
+            time_delta = self.interval * 100 # plenty of time to mine 100 blocks
             logging.info("Backdating time for first block to %d minutes ago" % (time_delta/60))
             self.mine_time = now - time_delta
             self.action_time = now
@@ -414,12 +414,17 @@ def do_generate(args):
         logging.error("--max-interval must be at least 960 (16 minutes)")
         return 1
 
+    if args.block_interval < 15 or args.block_interval > 302400 or (14 * 24 * 60 * 60) % args.block_interval != 0:
+        logging.error("--block-interval must be between 15 and 302400 seconds and divide two weeks")
+        return 1
+
     poolid = get_poolid(args)
 
     ultimate_target = nbits_to_target(int(args.nbits,16))
 
     gen = Generate(multiminer=my_blocks, ultimate_target=ultimate_target, poisson=args.poisson, max_interval=args.max_interval,
-                   standby_delay=args.standby_delay, backup_delay=args.backup_delay, set_block_time=args.set_block_time, poolid=poolid)
+                   standby_delay=args.standby_delay, backup_delay=args.backup_delay, set_block_time=args.set_block_time, poolid=poolid,
+                   block_interval=args.block_interval)
 
     mined_blocks = 0
     bestheader = {"hash": None}
@@ -562,6 +567,7 @@ def main():
     generate.add_argument("--backup-delay", default=300, type=int, help="Seconds to delay before mining blocks reserved for other miners (default=300)")
     generate.add_argument("--standby-delay", default=0, type=int, help="Seconds to delay before mining blocks (default=0)")
     generate.add_argument("--max-interval", default=1800, type=int, help="Maximum interblock interval (seconds)")
+    generate.add_argument("--block-interval", default=600, type=int, help="Target block interval in seconds; must match -signetblocktime (default=600)")
 
     calibrate = cmds.add_parser("calibrate", help="Calibrate difficulty")
     calibrate.set_defaults(fn=do_calibrate)

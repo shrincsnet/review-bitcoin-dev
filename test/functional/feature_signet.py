@@ -110,7 +110,24 @@ class SignetBasicTest(BitcoinTestFramework):
 
         self.log.info("Test that -signetblocktime needs a custom signet and a value that divides two weeks")
         self.nodes[0].assert_start_raises_init_error(extra_args=["-signetblocktime=150"], expected_msg="Error: -signetblocktime needs a custom signet: set -signetchallenge.")
-        self.nodes[0].assert_start_raises_init_error(extra_args=["-signetchallenge=51", "-signetblocktime=11"], expected_msg="Error: -signetblocktime must be a number of seconds that divides two weeks, not '11'.")
+        range_msg = "Error: -signetblocktime must be a number of seconds between 15 and 302400 that divides two weeks, not '{}'."
+        self.nodes[0].assert_start_raises_init_error(extra_args=["-signetchallenge=51", "-signetblocktime=11"], expected_msg=range_msg.format(11))
+        self.nodes[0].assert_start_raises_init_error(extra_args=["-signetchallenge=51", "-signetblocktime=0"], expected_msg=range_msg.format(0))
+        self.nodes[0].assert_start_raises_init_error(extra_args=["-signetchallenge=51", "-signetblocktime=-5"], expected_msg=range_msg.format(-5))
+        self.nodes[0].assert_start_raises_init_error(extra_args=["-signetchallenge=51", "-signetblocktime=1209600"], expected_msg=range_msg.format(1209600))
+        self.nodes[0].assert_start_raises_init_error(extra_args=["-signetchallenge=51", "-signetblocktime=7"], expected_msg=range_msg.format(7))
+
+        self.log.info("Test that -signetblocktime rejects values that are not plain integers")
+        int_msg = "Error: -signetblocktime must be an integer number of seconds, not '{}'."
+        for bad in ["150s", "10m", "2.5m", "abc", "99999999999999999999"]:
+            self.nodes[0].assert_start_raises_init_error(extra_args=["-signetchallenge=51", f"-signetblocktime={bad}"], expected_msg=int_msg.format(bad))
+
+        self.log.info("Test that -nosignetchallenge does not allow -signetblocktime")
+        self.nodes[0].assert_start_raises_init_error(extra_args=["-nosignetchallenge", "-signetblocktime=150"], expected_msg="Error: -signetblocktime needs a custom signet: set -signetchallenge.")
+
+        self.log.info("Test that -vbparams min_activation_height must be a non-negative 32-bit integer")
+        for bad in ["-1", "2147483648", "4294967296"]:
+            self.nodes[0].assert_start_raises_init_error(extra_args=[f"-vbparams=testdummy:0:999999999999:{bad}"], expected_msg=f"Error: Invalid min_activation_height ({bad})")
 
 
 if __name__ == '__main__':
