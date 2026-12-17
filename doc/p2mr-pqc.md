@@ -91,7 +91,12 @@ secp256k1. Keys go strongest first; signatures go weakest first.
   with or without a signature.
 - Every other type (`0x02`, `0x04`, `0x05`, `0x06`, ...) is an unknown public key
   type, as in BIP 342: a check with a
-  non-empty signature succeeds. This is how later soft forks add schemes. It is
+  non-empty signature is not rejected for its key type, but, as for every other
+  key, it first costs 50 units of validation weight (the budget is the size of the
+  witness plus 50), and the script fails with a validation weight error if that
+  makes the budget negative. An empty signature costs nothing and makes the check
+  false. Once the weight is paid, the check succeeds. This is how later soft forks
+  add schemes. It is
   non-standard. Note that a bare 66-byte P-521 key starts with `0x00` or `0x01`:
   in this leaf version it is an unknown key or an invalid SHRINCS key, never a
   P-521 key.
