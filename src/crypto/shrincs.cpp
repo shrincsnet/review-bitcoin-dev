@@ -294,6 +294,8 @@ bool slh_dsa_verify(const Hasher& hasher, Bytes sf_root, Bytes message, Bytes si
 
 std::optional<Node> wots_c_pubkey_from_sig(const Hasher& hasher, Bytes signature, Bytes message_digest, uint8_t node_height, uint64_t node_index)
 {
+    // Entry guard: a stateful leaf height is always below FXMSS_HEIGHT.
+    if (node_height >= FXMSS_HEIGHT) return std::nullopt;
     assert(signature.size() == 2 + WOTS_C_CHAINS_SIZE);
     const uint16_t counter{ReadBE16(signature.data())};
     // wots_c_map_digest
@@ -317,6 +319,8 @@ std::optional<Node> wots_c_pubkey_from_sig(const Hasher& hasher, Bytes signature
 
 std::optional<Node> fxmss_pubkey_from_sig(const Hasher& hasher, uint64_t leaf_index, uint8_t leaf_height, Bytes signature, Bytes message_digest)
 {
+    // Entry guard: reject heights that cannot be a stateful leaf before computing the depth.
+    if (leaf_height >= FXMSS_HEIGHT) return std::nullopt;
     const unsigned leaf_depth{FXMSS_HEIGHT - leaf_height};
     assert(signature.size() == 2 + WOTS_C_CHAINS_SIZE + leaf_depth * N);
     const Bytes xmss_auth{signature.subspan(2 + WOTS_C_CHAINS_SIZE)};
@@ -355,7 +359,11 @@ bool Verify(Bytes message, Bytes sig, Bytes ctx, Bytes pubkey)
     const unsigned leaf_depth{FXMSS_HEIGHT - leaf_height};
     const size_t leaf_index_size{(std::min(leaf_depth, FXMSS_INDEX_BITS) + 7) / 8};
     // The minimum size covers the indicator, R and a one-byte index. Check the
-    // exact size before reading a longer index.
+    // exact size before reading a longer index. A reframed signature whose
+    // changed indicator implies a different length is rejected here. One whose
+    // new length still matches is only caught later, by the constant-sum check
+    // after the counter is read, or by the final root comparison, because the
+    // indicator cannot be authenticated without hashing.
     if (sig.size() != 1 + N + leaf_index_size + 2 + WOTS_C_CHAINS_SIZE + size_t{leaf_depth} * N) return false;
     uint64_t leaf_index{0};
     for (size_t i = 0; i < leaf_index_size; ++i) {
