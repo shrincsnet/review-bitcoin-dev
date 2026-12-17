@@ -91,6 +91,7 @@ class RawTransactionsTest(BitcoinTestFramework):
         self.decoderawtransaction_tests()
         self.transaction_version_number_tests()
         self.getrawtransaction_verbosity_tests()
+        self.getrawtransaction_stale_fork_undo_tests()
 
     def getrawtransaction_tests(self):
         tx = self.wallet.send_self_transfer(from_node=self.nodes[0])
@@ -247,6 +248,21 @@ class RawTransactionsTest(BitcoinTestFramework):
         assert_greater_than(self.nodes[2].pruneblockchain(250), 0)
         mempool_tx = self.wallet.send_self_transfer(from_node=self.nodes[2])['txid']
         gottx = self.nodes[2].getrawtransaction(txid=mempool_tx, verbosity=2)
+        assert 'fee' not in gottx
+
+    def getrawtransaction_stale_fork_undo_tests(self):
+        self.log.info("Test getrawtransaction verbosity 2 on a stale fork block without undo data")
+        node = self.nodes[1]
+        txid = self.wallet.send_self_transfer(from_node=node)['txid']
+        # Build a block containing the tx but do not submit it yet.
+        fork = node.generateblock(output=self.wallet.get_address(), transactions=[txid], submit=False)
+        # Extend the active chain so the block above becomes a stale fork.
+        self.generate(node, 2)
+        # Stored with block data, but never connected, so no undo data exists.
+        node.submitblock(fork['hex'])
+        gottx = node.getrawtransaction(txid=txid, verbosity=2, blockhash=fork['hash'])
+        assert_equal(gottx['txid'], txid)
+        assert_equal(gottx['in_active_chain'], False)
         assert 'fee' not in gottx
 
     def createrawtransaction_tests(self):
