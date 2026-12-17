@@ -6,6 +6,7 @@
 #include <chainparams.h>
 #include <core_io.h>
 #include <crypto/p521.h>
+#include <crypto/sha256.h>
 #include <crypto/sha512.h>
 #include <crypto/shrincs.h>
 #include <key_io.h>
@@ -284,6 +285,40 @@ BOOST_AUTO_TEST_CASE(tripwire)
     // The marker of a tripped Tripwire is an outpoint of no transaction.
     BOOST_CHECK_EQUAL(GetP2MRTripwireMarker().n, 0U);
     BOOST_CHECK(!GetP2MRTripwireMarker().hash.IsNull());
+    // Its hash is exactly SHA-256 of the label, so that it never changes unnoticed.
+    {
+        const std::string marker_tag{"P2MR/Tripwire/tripped"};
+        uint256 expected_marker;
+        CSHA256().Write(reinterpret_cast<const unsigned char*>(marker_tag.data()), marker_tag.size()).Finalize(expected_marker.begin());
+        BOOST_CHECK(GetP2MRTripwireMarker().hash == Txid::FromUint256(expected_marker));
+    }
+
+    // A key other than the default one gives another script, built from that key.
+    std::vector<unsigned char> other_key;
+    for (unsigned char i = 0; other_key.empty(); ++i) {
+        const std::string other_tag{"P2MR/Tripwire/test key"};
+        std::vector<unsigned char> candidate(p521::PUBKEY_SIZE, 0);
+        CSHA512().Write(reinterpret_cast<const unsigned char*>(other_tag.data()), other_tag.size()).Write(&i, 1).Finalize(candidate.data() + 2);
+        if (p521::IsValidPubKey(candidate)) other_key = candidate;
+    }
+    BOOST_CHECK_EQUAL(other_key.size(), 66U);
+    BOOST_CHECK(!std::ranges::equal(other_key, P2MR_TRIPWIRE_NUMS_KEY));
+    const CScript other_script{GetP2MRTripwireScript(other_key)};
+    BOOST_CHECK_EQUAL(other_script.size(), 34U);
+    BOOST_CHECK_EQUAL(other_script[0], OP_2);
+    BOOST_CHECK(other_script != script);
+    const CScript other_leaf{CScript{} << other_key << OP_CHECKSIG};
+    const uint256 other_leaf_hash{ComputeTapleafHash(P2MR_LEAF_ECC, other_leaf)};
+    std::vector<unsigned char> other_control{P2MR_LEAF_ECC | 1};
+    other_control.insert(other_control.end(), other_leaf_hash.begin(), other_leaf_hash.end());
+    BOOST_CHECK(std::ranges::equal(ComputeP2MRMerkleRoot(other_control, other_leaf_hash), std::span{other_script}.subspan(2)));
+
+    // The test option passes the key on to the consensus parameters.
+    ArgsManager override_args;
+    override_args.ForceSetArg("-testp2mrtripwirekey", HexStr(other_key));
+    const auto override_params{CreateChainParams(override_args, ChainType::REGTEST)};
+    BOOST_CHECK(std::ranges::equal(override_params->GetConsensus().p2mr_tripwire_script, other_script));
+    BOOST_CHECK(!std::ranges::equal(override_params->GetConsensus().p2mr_tripwire_script, script));
 }
 
 BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
