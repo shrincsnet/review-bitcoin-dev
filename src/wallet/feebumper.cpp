@@ -9,6 +9,7 @@
 #include <consensus/validation.h>
 #include <interfaces/chain.h>
 #include <policy/policy.h>
+#include <policy/truc_policy.h>
 #include <util/moneystr.h>
 #include <util/rbf.h>
 #include <util/translation.h>
@@ -312,6 +313,21 @@ Result CreateRateBumpTransaction(CWallet& wallet, const Txid& txid, const CCoinC
 
     // We cannot source new unconfirmed inputs(bip125 rule 2)
     new_coin_control.m_min_depth = 1;
+
+    // Preserve the original transaction version. For TRUC (v3) transactions
+    // also keep the replacement within the TRUC weight limits, using the
+    // smaller child limit if any reused input is still unconfirmed.
+    new_coin_control.m_version = tx->version;
+    if (tx->version == TRUC_VERSION) {
+        bool has_unconfirmed_input{false};
+        for (const CTxIn& txin : tx->vin) {
+            if (wallet.chain().isInMempool(txin.prevout.hash)) {
+                has_unconfirmed_input = true;
+                break;
+            }
+        }
+        new_coin_control.m_max_tx_weight = has_unconfirmed_input ? TRUC_CHILD_MAX_WEIGHT : TRUC_MAX_WEIGHT;
+    }
 
     auto res = CreateTransaction(wallet, recipients, /*change_pos=*/std::nullopt, new_coin_control, false);
     if (!res) {
