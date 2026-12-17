@@ -294,19 +294,6 @@ static bool SignMuSig2(const BaseSignatureCreator& creator, SignatureData& sigda
     for (const auto& [agg_pub, part_pks] : sigdata.musig2_pubkeys) {
         if (part_pks.empty()) continue;
 
-        // Fill participant derivation path info
-        for (const auto& part_pk : part_pks) {
-            KeyOriginInfo part_info;
-            if (provider.GetKeyOrigin(part_pk.GetID(), part_info)) {
-                XOnlyPubKey xonly_part(part_pk);
-                auto it = sigdata.taproot_misc_pubkeys.find(xonly_part);
-                if (it == sigdata.taproot_misc_pubkeys.end()) {
-                    it = sigdata.taproot_misc_pubkeys.emplace(xonly_part, std::make_pair(std::set<uint256>(), part_info)).first;
-                }
-                if (leaf_hash) it->second.first.insert(*leaf_hash);
-            }
-        }
-
         // The pubkey in the script may not be the actual aggregate of the participants, but derived from it.
         // Check the derivation, and compute the BIP 32 derivation tweaks
         std::vector<std::pair<uint256, bool>> tweaks;
@@ -328,6 +315,19 @@ static bool SignMuSig2(const BaseSignatureCreator& creator, SignatureData& sigda
             }
             if (XOnlyPubKey(extpub.pubkey) != script_pubkey) continue;
             plain_pub = extpub.pubkey;
+        }
+
+        // This aggregate matches the script pubkey: fill participant derivation path info
+        for (const auto& part_pk : part_pks) {
+            KeyOriginInfo part_info;
+            if (provider.GetKeyOrigin(part_pk.GetID(), part_info)) {
+                XOnlyPubKey xonly_part(part_pk);
+                auto it = sigdata.taproot_misc_pubkeys.find(xonly_part);
+                if (it == sigdata.taproot_misc_pubkeys.end()) {
+                    it = sigdata.taproot_misc_pubkeys.emplace(xonly_part, std::make_pair(std::set<uint256>(), part_info)).first;
+                }
+                if (leaf_hash) it->second.first.insert(*leaf_hash);
+            }
         }
 
         // Add the merkle root tweak
@@ -555,6 +555,17 @@ static bool SignTaprootScript(const SigningProvider& provider, const BaseSignatu
     return ms && ms->Satisfy(ms_satisfier, result) == miniscript::Availability::YES;
 }
 
+//! Check that a control block, together with the given leaf hash, commits to the Taproot output.
+static bool TaprootControlBlockCommits(const WitnessV1Taproot& output, const std::vector<unsigned char>& control, const uint256& leaf_hash)
+{
+    if (control.size() < TAPROOT_CONTROL_BASE_SIZE || control.size() > TAPROOT_CONTROL_MAX_SIZE) return false;
+    if ((control.size() - TAPROOT_CONTROL_BASE_SIZE) % TAPROOT_CONTROL_NODE_SIZE != 0) return false;
+    const XOnlyPubKey internal{std::span<const unsigned char>{control}.subspan(1, 32)};
+    const uint256 root = ComputeTaprootMerkleRoot(control, leaf_hash);
+    const auto tweaked = internal.CreateTapTweak(&root);
+    return tweaked && tweaked->first == output && tweaked->second == ((control[0] & 1) != 0);
+}
+
 static bool SignTaproot(const SigningProvider& provider, const BaseSignatureCreator& creator, const WitnessV1Taproot& output, SignatureData& sigdata, std::vector<valtype>& result)
 {
     TaprootSpendData spenddata;
@@ -599,9 +610,23 @@ static bool SignTaproot(const SigningProvider& provider, const BaseSignatureCrea
             }
         };
 
-        // First try signing with internal key
+        // Verify an already present key path signature before trusting it.
+        if (!sigdata.taproot_key_path_sig.empty()) {
+            ScriptExecutionData execdata;
+            execdata.m_annex_init = true;
+            execdata.m_annex_present = false;
+            if (!creator.Checker().CheckSchnorrSignature(sigdata.taproot_key_path_sig, std::span<const unsigned char>{output.data(), output.size()}, SigVersion::TAPROOT, execdata)) {
+                sigdata.taproot_key_path_sig.clear();
+            }
+        }
+
+        // First try signing with internal key, but only if it really tweaks to the output
         if (sigdata.taproot_key_path_sig.size() == 0) {
-            make_keypath_sig(sigdata.tr_spenddata.internal_key, &sigdata.tr_spenddata.merkle_root);
+            const uint256& root = sigdata.tr_spenddata.merkle_root;
+            const auto tweaked = sigdata.tr_spenddata.internal_key.CreateTapTweak(root.IsNull() ? nullptr : &root);
+            if (tweaked && tweaked->first == output) {
+                make_keypath_sig(sigdata.tr_spenddata.internal_key, &sigdata.tr_spenddata.merkle_root);
+            }
         }
         // Try signing with output key if still no signature
         if (sigdata.taproot_key_path_sig.size() == 0) {
@@ -618,9 +643,15 @@ static bool SignTaproot(const SigningProvider& provider, const BaseSignatureCrea
     for (const auto& [key, control_blocks] : sigdata.tr_spenddata.scripts) {
         const auto& [script, leaf_ver] = key;
         std::vector<std::vector<unsigned char>> result_stack;
+        // Pick the smallest control block that actually commits to this output.
+        const uint256 candidate_leaf_hash = ComputeTapleafHash(leaf_ver, script);
+        const auto valid_control_block = std::find_if(control_blocks.begin(), control_blocks.end(), [&](const std::vector<unsigned char>& cb) {
+            return TaprootControlBlockCommits(output, cb, candidate_leaf_hash);
+        });
+        if (valid_control_block == control_blocks.end()) continue;
         if (SignTaprootScript(provider, creator, sigdata, leaf_ver, script, result_stack)) {
             result_stack.emplace_back(std::begin(script), std::end(script)); // Push the script
-            result_stack.push_back(*control_blocks.begin()); // Push the smallest control block
+            result_stack.push_back(*valid_control_block); // Push the smallest valid control block
             if (smallest_result_stack.size() == 0 ||
                 GetSerializeSize(result_stack) < GetSerializeSize(smallest_result_stack)) {
                 smallest_result_stack = std::move(result_stack);
