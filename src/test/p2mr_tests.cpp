@@ -231,6 +231,28 @@ BOOST_AUTO_TEST_CASE(p521_signature_cache_entry)
     BOOST_CHECK(entry96 != entry96_other);
 }
 
+BOOST_AUTO_TEST_CASE(p521_signature_cache_entry_keying)
+{
+    // The cache entry must depend on the signature, the public key and the message:
+    // an entry that leaves one out would let a changed input hit a valid cache entry.
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const std::vector<unsigned char> sig1(p521::SIGNATURE_SIZE, 1), sig2(p521::SIGNATURE_SIZE, 9);
+    const std::vector<unsigned char> pubkey1(p521::PUBKEY_SIZE, 2), pubkey2(p521::PUBKEY_SIZE, 8);
+    const std::vector<unsigned char> msg1(32, 3), msg2(32, 7);
+    uint256 base, other_sig, other_key, other_msg;
+    cache.ComputeEntryP521(base, msg1, sig1, pubkey1);
+    cache.ComputeEntryP521(other_sig, msg1, sig2, pubkey1);
+    cache.ComputeEntryP521(other_key, msg1, sig1, pubkey2);
+    cache.ComputeEntryP521(other_msg, msg2, sig1, pubkey1);
+    BOOST_CHECK(base != other_sig);
+    BOOST_CHECK(base != other_key);
+    BOOST_CHECK(base != other_msg);
+    // The same inputs give the same entry.
+    uint256 again;
+    cache.ComputeEntryP521(again, msg1, sig1, pubkey1);
+    BOOST_CHECK(base == again);
+}
+
 BOOST_AUTO_TEST_CASE(address)
 {
     // The example address of BIP 360.
