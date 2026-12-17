@@ -517,6 +517,9 @@ static bool EvalChecksig(const valtype& sig, const valtype& pubkey, CScript::con
     assert(false);
 }
 
+// Note: EvalScript does not check the scriptSig of a bare witness spend. VerifyScript
+// rejects any non-empty scriptSig there (SCRIPT_ERR_WITNESS_MALLEATED), and external
+// verifiers that re-implement validation must apply the same rule.
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, script_verify_flags flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror)
 {
     static const CScriptNum bnZero(0);
