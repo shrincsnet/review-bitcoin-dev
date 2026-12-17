@@ -232,7 +232,26 @@ PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const std
         UpdatePSBTOutput(provider, psbtx, i);
     }
 
+    // Remember the previous transaction of version 2 witness inputs: they must
+    // keep it until finalization can verify them from the output alone.
+    std::vector<CTransactionRef> v2_prev_txs(psbtx.inputs.size());
+    for (size_t in_idx = 0; in_idx < psbtx.inputs.size(); ++in_idx) {
+        const PSBTInput& cur_input = psbtx.inputs[in_idx];
+        if (!cur_input.non_witness_utxo) continue;
+        const uint32_t prev_n = cur_input.GetOutPoint().n;
+        if (prev_n >= cur_input.non_witness_utxo->vout.size()) continue;
+        int prev_wit_version;
+        std::vector<unsigned char> prev_wit_program;
+        if (cur_input.non_witness_utxo->vout[prev_n].scriptPubKey.IsWitnessProgram(prev_wit_version, prev_wit_program) && prev_wit_version == 2) {
+            v2_prev_txs[in_idx] = cur_input.non_witness_utxo;
+        }
+    }
+
     RemoveUnnecessaryTransactions(psbtx);
+
+    for (size_t in_idx = 0; in_idx < psbtx.inputs.size(); ++in_idx) {
+        if (v2_prev_txs[in_idx]) psbtx.inputs[in_idx].non_witness_utxo = v2_prev_txs[in_idx];
+    }
 
     return psbtx;
 }
