@@ -42,17 +42,37 @@ const COutPoint& GetP2MRTripwireMarker()
     return marker;
 }
 
+namespace {
+/** Whether the witness of an input has the shape of a spend through the ECC leaf version. */
+bool WitnessHasEccLeafShape(const CTxIn& txin)
+{
+    std::span stack{txin.scriptWitness.stack};
+    if (stack.size() >= 3 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) {
+        stack = stack.first(stack.size() - 1);
+    }
+    if (stack.size() < 2) return false;
+    const auto& control{stack.back()};
+    if (control.size() % TAPROOT_CONTROL_NODE_SIZE != P2MR_CONTROL_BASE_SIZE) return false;
+    return (control[0] & TAPROOT_LEAF_MASK) == P2MR_LEAF_ECC;
+}
+} // namespace
+
 bool MaySpendP2MREccLeaf(const CTransaction& tx)
 {
     for (const CTxIn& txin : tx.vin) {
-        std::span stack{txin.scriptWitness.stack};
-        if (stack.size() >= 3 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) {
-            stack = stack.first(stack.size() - 1);
-        }
-        if (stack.size() < 2) continue;
-        const auto& control{stack.back()};
-        if (control.size() % TAPROOT_CONTROL_NODE_SIZE != P2MR_CONTROL_BASE_SIZE) continue;
-        if ((control[0] & TAPROOT_LEAF_MASK) == P2MR_LEAF_ECC) return true;
+        if (WitnessHasEccLeafShape(txin)) return true;
+    }
+    return false;
+}
+
+bool MaySpendP2MREccLeaf(const CTransaction& tx, std::span<const CTxOut> spent_outputs)
+{
+    assert(spent_outputs.size() == tx.vin.size());
+    for (size_t i = 0; i < tx.vin.size(); ++i) {
+        int witness_version;
+        std::vector<unsigned char> program;
+        if (!spent_outputs[i].scriptPubKey.IsWitnessProgram(witness_version, program) || witness_version != 2) continue;
+        if (WitnessHasEccLeafShape(tx.vin[i])) return true;
     }
     return false;
 }
