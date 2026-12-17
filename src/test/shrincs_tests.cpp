@@ -12,14 +12,17 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <utility>
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(shrincs_tests, BasicTestingSetup)
 
 // The vectors come from the reference implementation of the specification,
 // test/functional/test_framework/crypto/shrincs.py. They cover both shapes of
-// the stateful tree, leaf depths on both sides of the 64-bit leaf index, the
-// stateless fallback, and messages and contexts of several sizes.
+// the stateful tree, leaf depths on both sides of the 64-bit depth limit, the
+// stateless fallback, and messages and contexts of several sizes. The index
+// width changes are checked separately in size_around_index_width_changes,
+// and the depth limit is a different check from those width changes.
 BOOST_AUTO_TEST_CASE(reference_vectors)
 {
     const UniValue vectors{read_json(json_tests::shrincs_vectors)};
@@ -73,6 +76,40 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
     }
     BOOST_CHECK_GE(valid, 25U);
     BOOST_CHECK_GE(stateless, 2U);
+}
+
+// The leaf index is written with one more byte every 8 levels of depth, up to
+// 8 bytes. A stateful signature is 531 bytes plus the index width plus 16 bytes
+// per level of depth. Check both sides of the width changes after depths 24,
+// 32, 40, 48 and 56 (indicator = 255 - depth). The depth limit of 64 does not
+// change the width, so it is a separate check.
+BOOST_AUTO_TEST_CASE(size_around_index_width_changes)
+{
+    const std::vector<std::pair<unsigned char, size_t>> sizes{
+        {231, 918}, {230, 935},   // depths 24 and 25, widths 3 and 4
+        {223, 1047}, {222, 1064}, // depths 32 and 33, widths 4 and 5
+        {215, 1176}, {214, 1193}, // depths 40 and 41, widths 5 and 6
+        {207, 1305}, {206, 1322}, // depths 48 and 49, widths 6 and 7
+        {199, 1434}, {198, 1451}, // depths 56 and 57, widths 7 and 8
+    };
+    const std::vector<unsigned char> pubkey(shrincs::PUBKEY_SIZE, 0x42);
+    const std::vector<unsigned char> msg(32, 0x01);
+    for (size_t i = 0; i < sizes.size(); ++i) {
+        const auto& [indicator, size] = sizes[i];
+        BOOST_CHECK_GE(size, shrincs::STATEFUL_SIGNATURE_SIZE_MIN);
+        BOOST_CHECK_LE(size, shrincs::STATEFUL_SIGNATURE_SIZE_MAX);
+        // Depth and width both grow by one across the change: 16 + 1 bytes.
+        if (i % 2 == 1) {
+            BOOST_CHECK_EQUAL(sizes[i - 1].first, indicator + 1);
+            BOOST_CHECK_EQUAL(size - sizes[i - 1].second, size_t{17});
+        }
+        // Exact size, and one byte either side, with no valid signature behind it.
+        for (const size_t len : {size - 1, size, size + 1}) {
+            std::vector<unsigned char> sig(len, 0);
+            sig[0] = indicator;
+            BOOST_CHECK(!shrincs::Verify(msg, sig, {}, pubkey));
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(malformed_input)
