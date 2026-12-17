@@ -77,6 +77,17 @@ bool is_valid_flag_combination(script_verify_flags flags)
     return true;
 }
 
+// Translate the public flag values into the interpreter's flags. The P2MR
+// flags have their own public bit positions and are mapped explicitly.
+script_verify_flags to_script_verify_flags(btck_ScriptVerificationFlags flags)
+{
+    constexpr uint32_t p2mr_mask{btck_ScriptVerificationFlags_P2MR | btck_ScriptVerificationFlags_P2MR_ECC_DISABLED};
+    script_verify_flags result{script_verify_flags::from_int(flags & ~p2mr_mask)};
+    if (flags & btck_ScriptVerificationFlags_P2MR) result = result | SCRIPT_VERIFY_P2MR;
+    if (flags & btck_ScriptVerificationFlags_P2MR_ECC_DISABLED) result = result | SCRIPT_VERIFY_P2MR_ECC_DISABLED;
+    return result;
+}
+
 class WriterStream
 {
 private:
@@ -670,7 +681,9 @@ int btck_script_pubkey_verify(const btck_ScriptPubkey* script_pubkey,
     // Assert that all specified flags are part of the interface before continuing
     assert((flags & ~btck_ScriptVerificationFlags_ALL) == 0);
 
-    if (!is_valid_flag_combination(script_verify_flags::from_int(flags))) {
+    const script_verify_flags script_flags{to_script_verify_flags(flags)};
+
+    if (!is_valid_flag_combination(script_flags)) {
         if (status) *status = btck_ScriptVerifyStatus_ERROR_INVALID_FLAGS_COMBINATION;
         return 0;
     }
@@ -680,7 +693,8 @@ int btck_script_pubkey_verify(const btck_ScriptPubkey* script_pubkey,
 
     const PrecomputedTransactionData& txdata{precomputed_txdata ? btck_PrecomputedTransactionData::get(precomputed_txdata) : PrecomputedTransactionData(tx)};
 
-    if (flags & btck_ScriptVerificationFlags_TAPROOT && txdata.m_spent_outputs.empty()) {
+    constexpr uint32_t spent_outputs_flags{btck_ScriptVerificationFlags_TAPROOT | btck_ScriptVerificationFlags_P2MR | btck_ScriptVerificationFlags_P2MR_ECC_DISABLED};
+    if ((flags & spent_outputs_flags) && txdata.m_spent_outputs.empty()) {
         if (status) *status = btck_ScriptVerifyStatus_ERROR_SPENT_OUTPUTS_REQUIRED;
         return 0;
     }
@@ -690,7 +704,7 @@ int btck_script_pubkey_verify(const btck_ScriptPubkey* script_pubkey,
     bool result = VerifyScript(tx.vin[input_index].scriptSig,
                                btck_ScriptPubkey::get(script_pubkey),
                                &tx.vin[input_index].scriptWitness,
-                               script_verify_flags::from_int(flags),
+                               script_flags,
                                TransactionSignatureChecker(&tx, input_index, amount, txdata, MissingDataBehavior::FAIL),
                                nullptr);
     return result ? 1 : 0;
