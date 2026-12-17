@@ -10,7 +10,12 @@ The key types (see doc/p2mr-pqc.md):
 
 Everything is deterministic: running this again writes the same file.
 
-    contrib/p2mr/gen_hybrid_secp256k1_vectors.py > src/test/data/p2mr_hybrid_secp256k1_vectors.json
+    contrib/p2mr/gen_hybrid_secp256k1_vectors.py /tmp/p2mr_hybrid_secp256k1_vectors.json
+    diff /tmp/p2mr_hybrid_secp256k1_vectors.json src/test/data/p2mr_hybrid_secp256k1_vectors.json
+    cp /tmp/p2mr_hybrid_secp256k1_vectors.json src/test/data/p2mr_hybrid_secp256k1_vectors.json
+
+With no argument the JSON goes to stdout. Do not redirect stdout onto the tracked
+fixture: the shell empties it before the script runs.
 
 The p2mr_tests unit test checks every vector against the consensus code: the
 result of the spend, the signature message and each part of the signature.
@@ -96,7 +101,8 @@ def main():
         sighash = p2mr_sighash(tx, [spent], hash_type, 0, leaf, key_version=key_version)
         parts = make_parts(sighash)
         sig = parts["secp256k1_sig"] + parts["p521_sig"] + parts.get("shrincs_sig", b"")
-        if hash_type != SIGHASH_DEFAULT:
+        # The hash_type byte is mandatory on 0xc2 signatures, optional on 0xc4 ones.
+        if pqc or hash_type != SIGHASH_DEFAULT:
             sig += bytes([hash_type])
         stack = [sig, bytes(leaf.script), p2mr_control_block(leaf)]
         tx.wit.vtxinwit = [CTxInWitness()]
@@ -182,8 +188,13 @@ def main():
         },
         "vectors": vectors,
     }
-    json.dump(out, sys.stdout, indent=1)
-    sys.stdout.write("\n")
+    # Build the whole text first, so that a failure never leaves a half-written file.
+    text = json.dumps(out, indent=1) + "\n"
+    if len(sys.argv) > 1:
+        with open(sys.argv[1], "w", encoding="utf-8") as f:
+            f.write(text)
+    else:
+        sys.stdout.write(text)
 
 
 if __name__ == "__main__":
