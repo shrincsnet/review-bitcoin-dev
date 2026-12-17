@@ -2341,6 +2341,7 @@ public:
         if (g_scan_in_progress.exchange(true)) {
             return false;
         }
+        m_could_reserve = true;
         CHECK_NONFATAL(g_scan_progress == 0);
         m_could_reserve = true;
         return true;
@@ -2755,7 +2756,7 @@ static RPCMethod scanblocks()
             // split the lookup range in chunks if we are deeper than 'amount_per_chunk' blocks from the stopping block
             int start_block = !end_range ? start_index->nHeight : start_index->nHeight + 1; // to not include the previous round 'end_range' block
             end_range = (start_block + amount_per_chunk < stop_block->nHeight) ?
-                    WITH_LOCK(::cs_main, return chainman.ActiveChain()[start_block + amount_per_chunk]) :
+                    stop_block->GetAncestor(start_block + amount_per_chunk) :
                     stop_block;
 
             if (index->LookupFilterRange(start_block, end_range, filters)) {
