@@ -10,6 +10,7 @@ WARNING: the signers here are slow, deterministic and keep no durable signing
 state. Do not use them for anything but tests."""
 from collections import namedtuple
 import hashlib
+import unittest
 
 from .crypto import p521, shrincs
 from .key import (
@@ -52,12 +53,30 @@ P2MRInfo = namedtuple("P2MRInfo", "scriptPubKey,leaves,merkle_root")
 P2MRLeafInfo = namedtuple("P2MRLeafInfo", "script,version,merklebranch,leaf_hash")
 
 
+def _check_explicit_leaf_versions(scripts):
+    """Raise ValueError if any leaf of the tree is not a (name, script, leaf version) tuple."""
+    for item in scripts:
+        if callable(item):
+            continue
+        if isinstance(item, list):
+            _check_explicit_leaf_versions(item)
+        elif not (isinstance(item, tuple) and len(item) == 3):
+            raise ValueError("P2MR leaves must be (name, script, leaf version) tuples")
+
+
 def p2mr_construct(scripts):
     """Construct a P2MR output from a tree of scripts.
 
     scripts has the structure that taproot_construct takes, with
-    (name, script, leaf version) tuples as leaves."""
+    (name, script, leaf version) tuples as leaves. The leaf version is
+    mandatory, the tree must not be empty and leaf names must be unique."""
+    _check_explicit_leaf_versions(scripts)
     ret, h = taproot_tree_helper(scripts)
+    if len(h) != 32:
+        raise ValueError("P2MR tree must contain at least one leaf")
+    names = [name for name, _, _, _, _ in ret]
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate P2MR leaf names")
     leaves = dict((name, P2MRLeafInfo(script, version, merklebranch, leaf)) for name, version, script, merklebranch, leaf in ret)
     return P2MRInfo(CScript([OP_2, h]), leaves, h)
 
@@ -83,11 +102,13 @@ class ShrincsKey:
         assert isinstance(result, tuple)
         self.seckey, self.pubkey = result
         self.counter = 0
+        # The number of stateful signatures the key can make.
+        self.capacity = 2**depth if balanced else depth + 1
 
     def sign(self, msg, *, stateless=False):
         """Sign msg with an empty context, statefully unless asked or out of leaves."""
         counter = None
-        if not stateless:
+        if not stateless and self.counter < self.capacity:
             counter = self.counter
             self.counter += 1
         sig = shrincs.shrincs_sign(msg, b"", self.seckey, counter, None)
@@ -181,3 +202,39 @@ def p2mr_tripwire_script(p521_pubkey):
     script = CScript([p521_pubkey, OP_CHECKSIG])
     info = p2mr_construct([("a", script, LEAF_VERSION_ECC), ("b", script, LEAF_VERSION_ECC)])
     return info.scriptPubKey, info.leaves["a"]
+
+
+class TestFrameworkP2MR(unittest.TestCase):
+    def test_construct_rejects_empty_tree(self):
+        with self.assertRaises(ValueError):
+            p2mr_construct([])
+
+    def test_construct_requires_leaf_version(self):
+        script = CScript([OP_CHECKSIG])
+        with self.assertRaises(ValueError):
+            p2mr_construct([("a", script)])
+        with self.assertRaises(ValueError):
+            p2mr_construct([("a", script, LEAF_VERSION_PQC), [("b", script)]])
+
+    def test_construct_rejects_duplicate_names(self):
+        script = CScript([OP_CHECKSIG])
+        with self.assertRaises(ValueError):
+            p2mr_construct([("a", script, LEAF_VERSION_PQC), ("a", script, LEAF_VERSION_ECC)])
+
+    def test_construct_valid(self):
+        script = CScript([OP_CHECKSIG])
+        info = p2mr_construct([("a", script, LEAF_VERSION_PQC), ("b", script, LEAF_VERSION_ECC)])
+        self.assertEqual(len(info.scriptPubKey), 34)
+        self.assertEqual(set(info.leaves), {"a", "b"})
+
+    def test_shrincs_key_leaf_exhaustion(self):
+        key = ShrincsKey(b"exhaustion", depth=2)
+        self.assertEqual(key.capacity, 3)
+        key.counter = key.capacity
+        sig = key.sign(bytes(32))
+        self.assertIsInstance(sig, bytes)
+        self.assertEqual(key.counter, key.capacity)
+
+
+if __name__ == "__main__":
+    unittest.main()

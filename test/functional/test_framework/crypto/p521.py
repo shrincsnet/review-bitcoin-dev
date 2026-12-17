@@ -53,6 +53,10 @@ def point_add(a, b):
 
 def point_mul(k, a):
     """Multiply a point by a scalar."""
+    if k < 0:
+        k = -k
+        if a is not INFINITY:
+            a = (a[0], (P - a[1]) % P)
     r = INFINITY
     for i in reversed(range(k.bit_length())):
         r = point_add(r, r)
@@ -63,7 +67,7 @@ def point_mul(k, a):
 
 def lift_x(x):
     """The point with X coordinate x and even Y coordinate, or None."""
-    if x >= P:
+    if x < 0 or x >= P:
         return None
     c = (x**3 - 3 * x + B) % P
     y = pow(c, (P + 1) // 4, P)
@@ -154,3 +158,13 @@ class TestFrameworkP521(unittest.TestCase):
                 bad = bytearray(sig)
                 bad[pos] ^= 1
                 self.assertFalse(verify_schnorr(pubkey, bytes(bad), msg))
+
+    def test_negative_inputs(self):
+        self.assertIs(point_add(point_mul(-5, G), point_mul(5, G)), INFINITY)
+        self.assertEqual(point_mul(-1, G), (GX, P - GY))
+        self.assertIsNone(lift_x(-1))
+        self.assertIsNotNone(lift_x(GX))
+
+
+if __name__ == "__main__":
+    unittest.main()
