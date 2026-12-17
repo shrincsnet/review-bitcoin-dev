@@ -204,6 +204,12 @@ class P2MRTest(BitcoinTestFramework):
         self.shrincs2 = ShrincsKey(b"two", balanced=True, depth=5)
         self.p521_seckey1, self.p521_pubkey1 = p521.generate_key(b"one")
         self.p521_seckey2, self.p521_pubkey2 = p521.generate_key(b"two")
+        # A P-521 key whose x coordinate starts with a zero byte.
+        for i in range(100):
+            self.p521_seckey3, self.p521_pubkey3 = p521.generate_key(b"three %d" % i)
+            if self.p521_pubkey3[0] == 0:
+                break
+        assert_equal(self.p521_pubkey3[0], 0)
         self.shrincs3 = ShrincsKey(b"three", depth=60)
         self.secp_seckey1, self.secp_pubkey1 = generate_secp256k1_key(b"one")
         self.secp_seckey2, self.secp_pubkey2 = generate_secp256k1_key(b"two")
@@ -219,6 +225,7 @@ class P2MRTest(BitcoinTestFramework):
         e_hybrid1 = ecc_hybrid_secp256k1_pubkey(self.p521_pubkey1, self.secp_pubkey1)
         e_hybrid2 = ecc_hybrid_secp256k1_pubkey(self.p521_pubkey2, self.secp_pubkey2)
         e_hybrid_bad_secp = ecc_hybrid_secp256k1_pubkey(self.p521_pubkey1, bad_secp)
+        e_hybrid3 = ecc_hybrid_secp256k1_pubkey(self.p521_pubkey3, self.secp_pubkey1)
         pqc, ecc = LEAF_VERSION_PQC, LEAF_VERSION_ECC
         self.tree = p2mr_construct([
             ("pqc_shrincs", CScript([k_shrincs1, OP_CHECKSIG]), pqc),
@@ -252,6 +259,7 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_hybrid_2of3", CScript([e_hybrid1, OP_CHECKSIG, e_hybrid2, OP_CHECKSIGADD, self.p521_pubkey2, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), ecc),
             ("ecc_hybrid_not", CScript([e_hybrid1, OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_hybrid_bad_secp", CScript([e_hybrid_bad_secp, OP_CHECKSIG]), ecc),
+            ("ecc_hybrid_p521_zero", CScript([e_hybrid3, OP_CHECKSIG]), ecc),
             ("ecc_97_byte_key", CScript([e_hybrid1[:-1], OP_CHECKSIG]), ecc),
             ("ecc_99_byte_key", CScript([e_hybrid1 + b"\x00", OP_CHECKSIG]), ecc),
             ("ecc_unknown_key", CScript([bytes(32), OP_CHECKSIG]), ecc),
@@ -268,6 +276,7 @@ class P2MRTest(BitcoinTestFramework):
     def make_cases(self):
         s1, s2 = self.shrincs1, self.shrincs2
         e1, e2 = self.p521_seckey1, self.p521_seckey2
+        e3 = self.p521_seckey3
         s3 = self.shrincs3
         k1, k2 = self.secp_seckey1, self.secp_seckey2
         SH, HY, H3 = KEY_TYPE_SHRINCS, KEY_TYPE_HYBRID, KEY_TYPE_HYBRID_SECP256K1
@@ -428,6 +437,7 @@ class P2MRTest(BitcoinTestFramework):
             # The ECC leaf version, P-521+secp256k1 keys (98 bytes).
             Case("P-521+secp256k1", "ecc_hybrid", ecc_hybrid(), ecc=True),
             Case("P-521+secp256k1, SIGHASH_ALL", "ecc_hybrid", ecc_hybrid(hash_type=ALL), ecc=True),
+            Case("P-521+secp256k1, P-521 key with a zero top byte", "ecc_hybrid_p521_zero", ecc_hybrid(p521_key=e3), ecc=True),
             Case("P-521+secp256k1, SIGHASH_SINGLE|ANYONECANPAY", "ecc_hybrid", ecc_hybrid(hash_type=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY), ecc=True),
             Case("P-521+secp256k1, secp256k1 signature changed", "ecc_hybrid", changed(ecc_hybrid(), lambda sig: flip(sig, 10)), ERR_SECP256K1, ecc=True),
             Case("P-521+secp256k1, P-521 signature changed", "ecc_hybrid", changed(ecc_hybrid(), lambda sig: flip(sig, SECP + 70)), ERR_P521, ecc=True),

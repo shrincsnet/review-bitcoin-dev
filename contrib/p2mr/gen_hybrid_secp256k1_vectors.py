@@ -72,6 +72,19 @@ def main():
         ("ecc", CScript([ecc_key, OP_CHECKSIG]), LEAF_VERSION_ECC),
     ])
     spent = CTxOut(AMOUNT, tree.scriptPubKey)
+    # The same keys, except for a P-521 key whose x coordinate starts with a zero byte.
+    for i in range(100):
+        alt_p521_seckey, alt_p521_pubkey = p521.generate_key(b"p2mr hybrid secp256k1 vectors: p521 zero top byte %d" % i)
+        if alt_p521_pubkey[0] == 0:
+            break
+    assert alt_p521_pubkey[0] == 0
+    alt_pqc_key = pqc_hybrid_secp256k1_pubkey(shrincs_key, alt_p521_pubkey, secp_pubkey)
+    alt_ecc_key = ecc_hybrid_secp256k1_pubkey(alt_p521_pubkey, secp_pubkey)
+    alt_tree = p2mr_construct([
+        ("pqc", CScript([alt_pqc_key, OP_CHECKSIG]), LEAF_VERSION_PQC),
+        ("ecc", CScript([alt_ecc_key, OP_CHECKSIG]), LEAF_VERSION_ECC),
+    ])
+    alt_spent = CTxOut(AMOUNT, alt_tree.scriptPubKey)
     # A P2WPKH output of a fixed key hash.
     destination = bytes([0x00, 0x14]) + hashlib.sha256(b"p2mr hybrid secp256k1 vectors: destination").digest()[:20]
 
@@ -86,14 +99,18 @@ def main():
 
     vectors = []
 
-    def add(comment, leaf_name, hash_type, make_parts, error=None):
+    def add(comment, leaf_name, hash_type, make_parts, error=None, alt=False):
         """make_parts(sighash) returns the parts of the signature, and their messages."""
-        leaf = tree.leaves[leaf_name]
+        if alt:
+            cur_tree, cur_spent, cur_pqc_key, cur_ecc_key = alt_tree, alt_spent, alt_pqc_key, alt_ecc_key
+        else:
+            cur_tree, cur_spent, cur_pqc_key, cur_ecc_key = tree, spent, pqc_key, ecc_key
+        leaf = cur_tree.leaves[leaf_name]
         pqc = leaf_name == "pqc"
         key_version = KEY_TYPE_HYBRID_SECP256K1 if pqc else ECC_KEY_VERSION_HYBRID_SECP256K1
         tx = unsigned_tx(len(vectors))
         unsigned_hex = tx.serialize().hex()
-        sighash = p2mr_sighash(tx, [spent], hash_type, 0, leaf, key_version=key_version)
+        sighash = p2mr_sighash(tx, [cur_spent], hash_type, 0, leaf, key_version=key_version)
         parts = make_parts(sighash)
         sig = parts["secp256k1_sig"] + parts["p521_sig"] + parts.get("shrincs_sig", b"")
         if hash_type != SIGHASH_DEFAULT:
@@ -104,13 +121,13 @@ def main():
         vector = {
             "comment": comment,
             "leaf_version": leaf.version,
-            "pubkey": (pqc_key if pqc else ecc_key).hex(),
+            "pubkey": (cur_pqc_key if pqc else cur_ecc_key).hex(),
             "leaf_script": bytes(leaf.script).hex(),
             "leaf_hash": leaf.leaf_hash.hex(),
             "control_block": p2mr_control_block(leaf).hex(),
-            "merkle_root": tree.merkle_root.hex(),
-            "script_pubkey": tree.scriptPubKey.hex(),
-            "prevouts": [spent.serialize().hex()],
+            "merkle_root": cur_tree.merkle_root.hex(),
+            "script_pubkey": cur_tree.scriptPubKey.hex(),
+            "prevouts": [cur_spent.serialize().hex()],
             "input_index": 0,
             "unsigned_tx": unsigned_hex,
             "hash_type": hash_type,
@@ -133,13 +150,13 @@ def main():
         })
         vectors.append(vector)
 
-    def chained(sighash, *, secp_msg=None, p521_msg=None, shrincs_msg=None, pqc=True):
+    def chained(sighash, *, secp_msg=None, p521_msg=None, shrincs_msg=None, pqc=True, p521_key=None):
         """The parts of a signature by the chained rule, unless a message is given."""
         parts = {}
         parts["secp256k1_msg"] = sighash if secp_msg is None else secp_msg
         parts["secp256k1_sig"] = sign_secp256k1(secp_seckey, parts["secp256k1_msg"])
         parts["p521_msg"] = sighash + parts["secp256k1_sig"] if p521_msg is None else p521_msg(parts)
-        parts["p521_sig"] = p521.sign_schnorr(p521_seckey, parts["p521_msg"])
+        parts["p521_sig"] = p521.sign_schnorr(p521_seckey if p521_key is None else p521_key, parts["p521_msg"])
         if pqc:
             parts["shrincs_msg"] = sighash + parts["secp256k1_sig"] + parts["p521_sig"] if shrincs_msg is None else shrincs_msg(parts)
             parts["shrincs_state_ctr"] = shrincs_key.counter
@@ -162,6 +179,26 @@ def main():
     add("invalid: ECC 98-byte key, signed with key_version 0", "ecc", SIGHASH_DEFAULT,
         lambda m: chained(sighash0, pqc=False), ERR_SECP256K1)
 
+    # A key whose x coordinate starts with a zero byte.
+    add("PQC 0x07, P-521 key with a zero top byte, SIGHASH_ALL", "pqc", SIGHASH_ALL,
+        lambda m: chained(m, p521_key=alt_p521_seckey), alt=True)
+
+    # A second valid signature of the same message in place of one part, the later parts left as they were.
+    def second_secp256k1_signature(m):
+        parts = chained(m)
+        parts["secp256k1_sig"] = sign_secp256k1(secp_seckey, m, aux=bytes([1]) * 32)
+        return parts
+
+    def second_p521_signature(m):
+        parts = chained(m)
+        parts["p521_sig"] = p521.sign_schnorr(p521_seckey, parts["p521_msg"], aux=bytes([1]) * 32)
+        return parts
+
+    add("invalid: PQC 0x07, another valid secp256k1 signature of the same message", "pqc", SIGHASH_ALL,
+        second_secp256k1_signature, ERR_P521)
+    add("invalid: PQC 0x07, another valid P-521 signature of the same message", "pqc", SIGHASH_ALL,
+        second_p521_signature, ERR_SHRINCS)
+
     out = {
         "comment": "P2MR secp256k1 hybrid key types, see doc/p2mr-pqc.md. Written by contrib/p2mr/gen_hybrid_secp256k1_vectors.py. "
                    "Byte strings are hex. prevouts are serialized CTxOuts (8-byte LE amount, scriptPubKey with its size). "
@@ -173,6 +210,8 @@ def main():
             "secp256k1_pubkey": secp_pubkey.hex(),
             "p521_seckey": p521_seckey.hex(),
             "p521_pubkey": p521_pubkey.hex(),
+            "p521_seckey_zero_top_byte": alt_p521_seckey.hex(),
+            "p521_pubkey_zero_top_byte": alt_p521_pubkey.hex(),
             "shrincs_seed_preimage": shrincs_seed.hex(),
             "shrincs_structure": shrincs_key.structure.hex(),
             "shrincs_seckey": shrincs_key.seckey.hex(),
