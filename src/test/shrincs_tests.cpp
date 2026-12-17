@@ -69,6 +69,15 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
             other_ctx.back() ^= 1;
         }
         BOOST_CHECK(!shrincs::Verify(msg, sig, other_ctx, pubkey));
+        // The loop above flips a byte of a maximum-length context rather than
+        // growing it. Also try the real signature with that context one byte
+        // too long, so an over-long context is exercised with a genuine
+        // signature and not only the all-zero one in malformed_input.
+        if (ctx.size() == shrincs::CONTEXT_SIZE_MAX) {
+            auto too_long{ctx};
+            too_long.push_back(0);
+            BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, sig, too_long, pubkey), vec["comment"].get_str() << ", context one byte too long");
+        }
         BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, std::span{pubkey}.first(47)));
     }
     BOOST_CHECK_GE(valid, 25U);
