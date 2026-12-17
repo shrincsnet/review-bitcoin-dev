@@ -50,6 +50,8 @@ constexpr unsigned WOTS_C_CHAIN_COUNT{32};
 constexpr unsigned WOTS_C_CONSTANT_SUM{240};
 constexpr size_t WOTS_C_CHAINS_SIZE{WOTS_C_CHAIN_COUNT * N};
 
+//! The FORS digest must be 17 bytes: a 16-byte digest would alias its zero-extended form.
+static_assert(FORS_DIGEST_SIZE == 17);
 static_assert(1 + SPHX_SIGNATURE_SIZE == STATELESS_SIGNATURE_SIZE);
 static_assert(1 + N + 1 + 2 + WOTS_C_CHAINS_SIZE + N == STATEFUL_SIGNATURE_SIZE_MIN);
 static_assert(1 + N + 8 + 2 + WOTS_C_CHAINS_SIZE + N * FXMSS_HEIGHT == STATEFUL_SIGNATURE_SIZE_MAX);
