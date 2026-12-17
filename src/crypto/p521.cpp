@@ -301,7 +301,16 @@ Fe Pow2_519m1(const Fe& a)
     return Mul(SqrN(x512, 7), x7);
 }
 
-/** The inverse of a, or zero if a is zero: a^(p - 2) with p - 2 = 4 * (2^519 - 1) + 1. */
+/**
+ * The inverse of a, or zero if a is zero: a^(p - 2) with p - 2 = 4 * (2^519 - 1) + 1.
+ *
+ * This takes 524 squarings and 13 multiplications. Every operation in an addition
+ * chain at most doubles the exponent, so reaching the 521-bit exponent p - 2 takes at
+ * least 520 operations in total (squarings plus multiplications). That bound says
+ * nothing about the number of squarings alone. An explicit chain reaches p - 2 with
+ * 519 squarings and 13 multiplications, so this chain uses 5 more squarings than that
+ * one, and aws-lc's 520 squarings and 13 multiplications is 1 more.
+ */
 Fe Inverse(const Fe& a)
 {
     return Mul(SqrN(Pow2_519m1(a), 2), a);
