@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <crypto/sha256.h>
 #include <crypto/shrincs.h>
 
 #include <test/data/shrincs_vectors.json.h>
@@ -89,6 +90,66 @@ BOOST_AUTO_TEST_CASE(malformed_input)
     }
     // A context that is too long is rejected.
     BOOST_CHECK(!shrincs::Verify(msg, std::vector<unsigned char>(548), std::vector<unsigned char>(256), pubkey));
+}
+
+// SHRINCS hashing starts from a seeded midstate (one block already absorbed)
+// and large inputs make CSHA256::Write call Transform for many blocks at once.
+// Check an 89-block call from such a midstate against the same data written in
+// smaller pieces, which takes the one-block path instead.
+BOOST_AUTO_TEST_CASE(sha256_salted_midstate_89_blocks)
+{
+    constexpr size_t BLOCKS{89};
+    constexpr size_t LEN{BLOCKS * 64};
+    std::vector<unsigned char> data(LEN);
+    for (size_t i = 0; i < LEN; ++i) data[i] = static_cast<unsigned char>(i * 7 + 3);
+
+    // Salted midstate: 16 bytes of seed followed by 48 zero bytes, one full block.
+    const std::vector<unsigned char> salt(64 - 16, 0);
+    const std::vector<unsigned char> seed(16, 0xa5);
+    CSHA256 seeded;
+    seeded.Write(seed.data(), seed.size()).Write(salt.data(), salt.size());
+
+    unsigned char bulk[CSHA256::OUTPUT_SIZE];
+    {
+        CSHA256 h{seeded};
+        h.Write(data.data(), data.size()).Finalize(bulk);
+    }
+
+    // One byte at a time.
+    unsigned char bytewise[CSHA256::OUTPUT_SIZE];
+    {
+        CSHA256 h{seeded};
+        for (size_t i = 0; i < LEN; ++i) h.Write(data.data() + i, 1);
+        h.Finalize(bytewise);
+    }
+    BOOST_CHECK(std::equal(bulk, bulk + sizeof(bulk), bytewise));
+
+    // Misaligned chunks of 63 bytes.
+    unsigned char chunked[CSHA256::OUTPUT_SIZE];
+    {
+        CSHA256 h{seeded};
+        for (size_t pos = 0; pos < LEN; pos += 63) {
+            h.Write(data.data() + pos, std::min<size_t>(63, LEN - pos));
+        }
+        h.Finalize(chunked);
+    }
+    BOOST_CHECK(std::equal(bulk, bulk + sizeof(bulk), chunked));
+
+    // One byte short of the full input, then the last byte separately.
+    unsigned char split[CSHA256::OUTPUT_SIZE];
+    {
+        CSHA256 h{seeded};
+        h.Write(data.data(), LEN - 1).Write(data.data() + LEN - 1, 1).Finalize(split);
+    }
+    BOOST_CHECK(std::equal(bulk, bulk + sizeof(bulk), split));
+
+    // An off-by-one block count must change the digest.
+    unsigned char short_digest[CSHA256::OUTPUT_SIZE];
+    {
+        CSHA256 h{seeded};
+        h.Write(data.data(), LEN - 64).Finalize(short_digest);
+    }
+    BOOST_CHECK(!std::equal(bulk, bulk + sizeof(bulk), short_digest));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
