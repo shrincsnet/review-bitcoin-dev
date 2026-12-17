@@ -1468,7 +1468,10 @@ public:
         if (const auto sat_size = m_subdescriptor_args[0]->MaxSatSize(use_max_sig)) {
             if (const auto subscript_size = m_subdescriptor_args[0]->ScriptSize()) {
                 // The subscript is never witness data.
-                const auto subscript_weight = (1 + *subscript_size) * WITNESS_SCALE_FACTOR;
+                // The redeem script is pushed with OP_PUSHBYTES_N (1 byte prefix) up to 75 bytes,
+                // OP_PUSHDATA1 (2 bytes) up to 255 bytes, and OP_PUSHDATA2 (3 bytes) beyond that.
+                const size_t push_prefix_size = *subscript_size <= 75 ? 1 : (*subscript_size <= 255 ? 2 : 3);
+                const auto subscript_weight = (push_prefix_size + *subscript_size) * WITNESS_SCALE_FACTOR;
                 // The weight depends on whether the inner descriptor is satisfied using the witness stack.
                 if (IsSegwit()) return subscript_weight + *sat_size;
                 return subscript_weight + *sat_size * WITNESS_SCALE_FACTOR;
