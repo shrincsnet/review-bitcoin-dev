@@ -130,6 +130,19 @@ class PSBTTest(BitcoinTestFramework):
         signed_psbt_incomplete = wallet.walletprocesspsbt(psbt=signed_psbt_obj.to_base64(), finalize=False)
         assert_equal(signed_psbt_incomplete["complete"], False)
 
+        self.log.info("Check that analyzepsbt estimates the size of a finalized Taproot input that only has witness_utxo")
+        tr_address = wallet.getnewaddress(address_type="bech32m")
+        wallet.sendtoaddress(address=tr_address, amount=1.0)
+        self.generate(node, nblocks=1)
+        tr_utxos = wallet.listunspent(addresses=[tr_address])
+        tr_psbt = wallet.createpsbt([{"txid": tr_utxos[0]["txid"], "vout": tr_utxos[0]["vout"]}], [{wallet.getnewaddress(): 0.9999}])
+        tr_finalized = wallet.walletprocesspsbt(tr_psbt)
+        assert_equal(tr_finalized["complete"], True)
+        tr_analysis = node.analyzepsbt(tr_finalized["psbt"])
+        assert_equal(tr_analysis["inputs"][0]["is_final"], True)
+        assert "estimated_vsize" in tr_analysis
+        assert "estimated_feerate" in tr_analysis
+
     def test_utxo_conversion(self):
         self.log.info("Check that non-witness UTXOs are removed for segwit v1+ inputs")
         mining_node = self.nodes[2]
