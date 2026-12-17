@@ -94,6 +94,22 @@ constexpr Element ParseHex(std::string_view hex)
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
+//
+// n - 1 is completely factored:
+//   n - 1 = 2^3 * 7 * 11 * 1283 * 1458105463 * 1647781915921980690468599 * P391
+// The three largest factors have 31, 81 and 391 bits, and P391 has a formal
+// primality proof. Consequences:
+// - n - 1 has no divisor of 170 to 178 bits (it has only 2^3, so not 2^174
+//   either), and no such q exists.
+// - The divisor of n - 1 closest to the Cheon optimum is
+//   d = 790328 * 1458105463 * 1647781915921980690468599 = 2^130.48. Using it
+//   costs 2^195.26 group operations (a 65.24-bit gain), and only if about
+//   2^130.48 auxiliary inputs g^(x^d) are supplied. Schnorr verification
+//   supplies none. The unconstrained optimum d* = (sqrt(n)/2)^(2/3) = 2^173
+//   (cost 2^174.585) is not a divisor of n - 1.
+// - For the endomorphism ring, |D| is squarefree and congruent to 3 mod 4, so
+//   the conductor is v = 1 and every non-scalar endomorphism has degree
+//   d > |D|/4 > 2^520.
 constexpr Element CURVE_B{ParseHex(
     "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef1"
     "09e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b50"
