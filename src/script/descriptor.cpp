@@ -37,6 +37,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -645,6 +646,9 @@ private:
     //! PubkeyProvider for the aggregate pubkey if it can be cached (i.e. participants are not ranged)
     mutable std::unique_ptr<PubkeyProvider> m_aggregate_provider;
     mutable std::optional<CPubKey> m_aggregate_pubkey;
+    //! Protects the lazily initialized m_aggregate_provider and m_aggregate_pubkey, since GetPubKey is const
+    //! and may be called concurrently on a shared descriptor.
+    mutable std::mutex m_cache_mutex;
     const DeriveType m_derive;
     const bool m_ranged_participants;
 
@@ -673,6 +677,7 @@ public:
 
     std::optional<CPubKey> GetPubKey(int pos, const SigningProvider& arg, FlatSigningProvider& out, const DescriptorCache* read_cache = nullptr, DescriptorCache* write_cache = nullptr) const override
     {
+        std::lock_guard<std::mutex> cache_lock{m_cache_mutex};
         FlatSigningProvider dummy;
         // If the participants are not ranged, we can compute and cache the aggregate pubkey by creating a PubkeyProvider for it
         if (!m_aggregate_provider && !m_ranged_participants) {
