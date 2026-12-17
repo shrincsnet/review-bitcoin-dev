@@ -6,8 +6,12 @@
 #include <chainparams.h>
 #include <core_io.h>
 #include <crypto/p521.h>
+#include <crypto/ripemd160.h>
+#include <crypto/sha1.h>
+#include <crypto/sha256.h>
 #include <crypto/sha512.h>
 #include <crypto/shrincs.h>
+#include <hash.h>
 #include <key_io.h>
 #include <policy/policy.h>
 #include <primitives/transaction.h>
@@ -54,6 +58,43 @@ std::optional<std::string> OptionalString(const UniValue& value)
 }
 
 const script_verify_flags CONSENSUS_FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY | SCRIPT_VERIFY_CHECKSEQUENCEVERIFY | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_NULLDUMMY | SCRIPT_VERIFY_TAPROOT};
+} // namespace
+
+namespace {
+using Stack = std::vector<std::vector<unsigned char>>;
+
+/** Spend a P2MR output of two leaves through the first one, with `stack` below the script, under the consensus rules. */
+std::optional<std::string> SpendScript(uint8_t leaf_version, const CScript& script, const Stack& stack, uint32_t lock_time, uint32_t sequence)
+{
+    const uint256 leaf_hash{ComputeTapleafHash(leaf_version, script)};
+    std::vector<unsigned char> control{static_cast<unsigned char>(leaf_version | 1)};
+    const std::vector<unsigned char> sibling(32, 0x42);
+    control.insert(control.end(), sibling.begin(), sibling.end());
+    const auto root{ComputeP2MRMerkleRoot(control, leaf_hash)};
+    const CTxOut prevout{100000, CScript{} << OP_2 << std::vector<unsigned char>(root.begin(), root.end())};
+
+    CMutableTransaction mtx;
+    mtx.version = 2;
+    mtx.nLockTime = lock_time;
+    mtx.vin.resize(1);
+    mtx.vin[0].nSequence = sequence;
+    Stack witness{stack};
+    witness.emplace_back(script.begin(), script.end());
+    witness.push_back(control);
+    mtx.vin[0].scriptWitness.stack = witness;
+    return ScriptResult(CTransaction{mtx}, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR);
+}
+
+void CheckSpend(uint8_t leaf_version, const CScript& script, const Stack& stack, const std::optional<std::string>& expected, uint32_t lock_time = 0, uint32_t sequence = CTxIn::SEQUENCE_FINAL)
+{
+    const auto result{SpendScript(leaf_version, script, stack, lock_time, sequence)};
+    BOOST_CHECK_MESSAGE(result == expected, "leaf version " + std::to_string(leaf_version) + ", script " + HexStr(script).substr(0, 40));
+}
+
+CScript RawScript(const std::vector<unsigned char>& bytes)
+{
+    return CScript(bytes.begin(), bytes.end());
+}
 } // namespace
 
 // The vectors are the spends of test/functional/feature_p2mr.py, which were checked
@@ -212,6 +253,90 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
         }
     }
     BOOST_CHECK_GE(valid, 4U);
+}
+
+// Scripts without signatures, in both leaf versions: branches, timelocks, hashes, the
+// legacy size limits, OP_SUCCESSx and OP_CODESEPARATOR.
+BOOST_AUTO_TEST_CASE(script_semantics)
+{
+    const std::optional<std::string> valid{std::nullopt};
+    const std::optional<std::string> false_result{ScriptErrorString(SCRIPT_ERR_EVAL_FALSE)};
+    const std::optional<std::string> locktime_error{ScriptErrorString(SCRIPT_ERR_UNSATISFIED_LOCKTIME)};
+    const std::vector<unsigned char> one{1}, empty;
+
+    for (const uint8_t version : {P2MR_LEAF_PQC, P2MR_LEAF_ECC}) {
+        // OP_IF and OP_NOTIF, taken and not taken.
+        const CScript if_script{CScript{} << OP_IF << OP_TRUE << OP_ELSE << OP_0 << OP_ENDIF};
+        CheckSpend(version, if_script, {one}, valid);
+        CheckSpend(version, if_script, {empty}, false_result);
+        const CScript notif_script{CScript{} << OP_NOTIF << OP_TRUE << OP_ELSE << OP_0 << OP_ENDIF};
+        CheckSpend(version, notif_script, {empty}, valid);
+        CheckSpend(version, notif_script, {one}, false_result);
+
+        // OP_CHECKLOCKTIMEVERIFY and OP_CHECKSEQUENCEVERIFY.
+        const CScript cltv_script{CScript{} << int64_t{500} << OP_CHECKLOCKTIMEVERIFY << OP_DROP << OP_TRUE};
+        CheckSpend(version, cltv_script, {}, valid, /*lock_time=*/500, /*sequence=*/0xfffffffd);
+        CheckSpend(version, cltv_script, {}, locktime_error, /*lock_time=*/499, /*sequence=*/0xfffffffd);
+        CheckSpend(version, cltv_script, {}, locktime_error, /*lock_time=*/500, /*sequence=*/CTxIn::SEQUENCE_FINAL);
+        const CScript csv_script{CScript{} << int64_t{10} << OP_CHECKSEQUENCEVERIFY << OP_DROP << OP_TRUE};
+        CheckSpend(version, csv_script, {}, valid, /*lock_time=*/0, /*sequence=*/10);
+        CheckSpend(version, csv_script, {}, locktime_error, /*lock_time=*/0, /*sequence=*/9);
+
+        // The hash opcodes.
+        const std::vector<unsigned char> preimage{'a', 'b', 'c'};
+        const std::vector<unsigned char> wrong{'x'};
+        std::vector<unsigned char> sha1(CSHA1::OUTPUT_SIZE);
+        CSHA1().Write(preimage.data(), preimage.size()).Finalize(sha1.data());
+        std::vector<unsigned char> sha256(CSHA256::OUTPUT_SIZE);
+        CSHA256().Write(preimage.data(), preimage.size()).Finalize(sha256.data());
+        std::vector<unsigned char> ripemd160(CRIPEMD160::OUTPUT_SIZE);
+        CRIPEMD160().Write(preimage.data(), preimage.size()).Finalize(ripemd160.data());
+        const uint160 h160{Hash160(preimage)};
+        const uint256 h256{Hash(preimage)};
+        const std::vector<std::pair<opcodetype, std::vector<unsigned char>>> hashes{
+            {OP_SHA1, sha1},
+            {OP_SHA256, sha256},
+            {OP_RIPEMD160, ripemd160},
+            {OP_HASH160, std::vector<unsigned char>(h160.begin(), h160.end())},
+            {OP_HASH256, std::vector<unsigned char>(h256.begin(), h256.end())},
+        };
+        for (const auto& [op, digest] : hashes) {
+            const CScript hash_script{CScript{} << op << digest << OP_EQUAL};
+            CheckSpend(version, hash_script, {preimage}, valid);
+            CheckSpend(version, hash_script, {wrong}, false_result);
+        }
+
+        // More than 201 non-push opcodes, and more than 10,000 bytes.
+        CScript few_nops;
+        for (int i = 0; i < 202; ++i) few_nops << OP_NOP;
+        few_nops << OP_TRUE;
+        CheckSpend(version, few_nops, {}, valid);
+        CScript many_nops;
+        for (int i = 0; i < 10001; ++i) many_nops << OP_NOP;
+        many_nops << OP_TRUE;
+        BOOST_CHECK_GT(many_nops.size(), 10000U);
+        CheckSpend(version, many_nops, {}, valid);
+
+        // OP_CODESEPARATOR at the first position, later, and in a branch that is not taken.
+        CheckSpend(version, CScript{} << OP_CODESEPARATOR << OP_TRUE, {}, valid);
+        CheckSpend(version, CScript{} << OP_NOP << OP_CODESEPARATOR << OP_TRUE, {}, valid);
+        CheckSpend(version, CScript{} << OP_0 << OP_IF << OP_CODESEPARATOR << OP_ENDIF << OP_TRUE, {}, valid);
+    }
+
+    // Two pushes of 6000 bytes make a script of more than 10,000 bytes in the PQC leaf version.
+    const std::vector<unsigned char> big(6000);
+    const CScript big_script{CScript{} << big << OP_DROP << big << OP_DROP << OP_TRUE};
+    BOOST_CHECK_GT(big_script.size(), 10000U);
+    CheckSpend(P2MR_LEAF_PQC, big_script, {}, valid);
+
+    // OP_SUCCESSx is found before anything is run, and before a later truncated push.
+    CheckSpend(P2MR_LEAF_PQC, RawScript({0x50}), {}, valid);
+    CheckSpend(P2MR_LEAF_PQC, RawScript({OP_RETURN, 0x50}), {}, valid);
+    CheckSpend(P2MR_LEAF_PQC, RawScript({OP_CHECKMULTISIG, 0x50}), {}, valid);
+    CheckSpend(P2MR_LEAF_PQC, RawScript({0x7e}), {}, valid);
+    CheckSpend(P2MR_LEAF_PQC, RawScript({0x50, 0x02, 0x01}), {}, valid);
+    // A truncated push before OP_SUCCESSx fails to parse.
+    CheckSpend(P2MR_LEAF_PQC, RawScript({0x02, 0x50}), {}, ScriptErrorString(SCRIPT_ERR_BAD_OPCODE));
 }
 
 BOOST_AUTO_TEST_CASE(p521_signature_cache_entry)
