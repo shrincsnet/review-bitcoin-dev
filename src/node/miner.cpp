@@ -95,11 +95,16 @@ int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParam
 void RegenerateCommitments(CBlock& block, ChainstateManager& chainman)
 {
     CMutableTransaction tx{*block.vtx.at(0)};
-    tx.vout.erase(tx.vout.begin() + GetWitnessCommitmentIndex(block));
+    const int commitpos{GetWitnessCommitmentIndex(block)};
+    if (commitpos != NO_WITNESS_COMMITMENT) {
+        tx.vout.erase(tx.vout.begin() + commitpos);
+    }
     block.vtx.at(0) = MakeTransactionRef(tx);
 
     const CBlockIndex* prev_block = WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(block.hashPrevBlock));
-    chainman.GenerateCoinbaseCommitment(block, prev_block);
+    if (prev_block != nullptr) {
+        chainman.GenerateCoinbaseCommitment(block, prev_block);
+    }
 
     block.hashMerkleRoot = BlockMerkleRoot(block);
 }
@@ -310,10 +315,22 @@ void BlockAssembler::addChunks()
     FeePerVSize chunk_feerate_vsize = ToFeePerVSize(chunk_feerate);
 
     while (selected_transactions.size() > 0) {
-        // Check to see if min fee rate is still respected.
-        if (ByRatio{chunk_feerate_vsize} < ByRatio{m_options.block_min_fee_rate->GetFeePerVSize()}) {
+        // Check to see if min fee rate is still respected. Chunks are ordered
+        // by exact fee rate per weight, so only that comparison is monotonic
+        // and safe to stop on.
+        const FeePerWeight min_feerate_weight{m_options.block_min_fee_rate->GetFeePerK(), 4000};
+        if (ByRatio{chunk_feerate} < ByRatio{min_feerate_weight}) {
             // Everything else we might consider has a lower feerate
             return;
+        }
+        // The vsize conversion rounds up, so a later chunk can still be
+        // eligible when this one is only below the minimum after rounding.
+        if (ByRatio{chunk_feerate_vsize} < ByRatio{m_options.block_min_fee_rate->GetFeePerVSize()}) {
+            m_mempool->SkipBuilderChunk();
+            selected_transactions.clear();
+            chunk_feerate = m_mempool->GetBlockBuilderChunk(selected_transactions);
+            chunk_feerate_vsize = ToFeePerVSize(chunk_feerate);
+            continue;
         }
 
         int64_t chunk_sig_ops = 0;
@@ -456,7 +473,9 @@ std::unique_ptr<CBlockTemplate> WaitAndCreateNewBlock(ChainstateManager& chainma
     // Alternate waiting for a new tip and checking if fees have risen.
     // The latter check is expensive so we only run it once per second.
     auto now{NodeClock::now()};
-    const auto deadline = now + wait_options.timeout;
+    // Clamp the timeout to avoid overflow in std::chrono arithmetic.
+    const MillisecondsDouble timeout{std::clamp(wait_options.timeout, MillisecondsDouble{0}, MillisecondsDouble{std::chrono::years{100}})};
+    const auto deadline = now + timeout;
     const MillisecondsDouble tick{1000};
     const bool allow_min_difficulty{chainman.GetParams().GetConsensus().fPowAllowMinDifficultyBlocks};
 
@@ -490,7 +509,11 @@ std::unique_ptr<CBlockTemplate> WaitAndCreateNewBlock(ChainstateManager& chainma
         // On test networks return a minimum difficulty block after 20 minutes
         if (!tip_changed && allow_min_difficulty) {
             const NodeClock::time_point tip_time{std::chrono::seconds{chainman.ActiveChain().Tip()->GetBlockTime()}};
-            if (now > tip_time + 20min) {
+            now = NodeClock::now();
+            // Only force a new template if the current one does not already
+            // have the minimum difficulty.
+            const NodeClock::time_point template_time{std::chrono::seconds{block_template->block.nTime}};
+            if (now > tip_time + 20min && template_time <= tip_time + 20min) {
                 tip_changed = true;
             }
         }

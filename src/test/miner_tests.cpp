@@ -94,6 +94,34 @@ struct MinerTestingSetup : public TestingSetup {
 
 BOOST_FIXTURE_TEST_SUITE(miner_tests, MinerTestingSetup)
 
+BOOST_AUTO_TEST_CASE(regenerate_commitments_without_witness_commitment)
+{
+    CMutableTransaction coinbase;
+    coinbase.vin.resize(1);
+    coinbase.vin[0].prevout.SetNull();
+    coinbase.vin[0].scriptSig = CScript() << 1 << OP_0;
+    coinbase.vout.resize(1);
+    coinbase.vout[0].nValue = 0;
+    coinbase.vout[0].scriptPubKey = CScript() << OP_TRUE;
+
+    CBlock block;
+    block.vtx.push_back(MakeTransactionRef(coinbase));
+    block.hashPrevBlock = WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()->GetBlockHash());
+    BOOST_CHECK(GetWitnessCommitmentIndex(block) == NO_WITNESS_COMMITMENT);
+
+    // Must not erase an out-of-range output, and must add a commitment.
+    node::RegenerateCommitments(block, *m_node.chainman);
+    BOOST_CHECK(GetWitnessCommitmentIndex(block) != NO_WITNESS_COMMITMENT);
+    BOOST_CHECK(block.hashMerkleRoot == BlockMerkleRoot(block));
+
+    // An unknown previous block must not be dereferenced.
+    CBlock orphan;
+    orphan.vtx.push_back(MakeTransactionRef(coinbase));
+    orphan.hashPrevBlock = uint256::ONE;
+    node::RegenerateCommitments(orphan, *m_node.chainman);
+    BOOST_CHECK(GetWitnessCommitmentIndex(orphan) == NO_WITNESS_COMMITMENT);
+}
+
 static CFeeRate blockMinFeeRate = CFeeRate(DEFAULT_BLOCK_MIN_TX_FEE);
 
 constexpr static struct {
