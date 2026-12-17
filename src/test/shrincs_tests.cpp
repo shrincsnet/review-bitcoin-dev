@@ -75,6 +75,53 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
     BOOST_CHECK_GE(stateless, 2U);
 }
 
+// A caller that trims spaces or normalises line endings in the context must
+// make verification fail, so exercise the exact bytes at the context boundaries.
+BOOST_AUTO_TEST_CASE(context_whitespace)
+{
+    const UniValue vectors{read_json(json_tests::shrincs_vectors)};
+    const std::vector<unsigned char> space{0x20}, lf{0x0a}, crlf{0x0d, 0x0a};
+    const auto concat = [](std::vector<unsigned char> a, const std::vector<unsigned char>& b) {
+        a.insert(a.end(), b.begin(), b.end());
+        return a;
+    };
+    for (const UniValue& vec : vectors.getValues()) {
+        if (!vec["valid"].get_bool()) continue;
+        const auto pubkey{ParseHex(vec["pubkey"].get_str())};
+        const auto msg{ParseHex(vec["msg"].get_str())};
+        const auto ctx{ParseHex(vec["ctx"].get_str())};
+        const auto sig{ParseHex(vec["sig"].get_str())};
+        BOOST_CHECK(shrincs::Verify(msg, sig, ctx, pubkey));
+
+        std::vector<std::vector<unsigned char>> variants;
+        if (ctx.size() + crlf.size() <= shrincs::CONTEXT_SIZE_MAX) {
+            variants.push_back(concat(space, ctx));
+            variants.push_back(concat(ctx, space));
+            variants.push_back(concat(ctx, lf));
+            variants.push_back(concat(ctx, crlf));
+            variants.push_back(concat(crlf, ctx));
+        }
+        // Trimmed spaces at either end.
+        if (!ctx.empty() && ctx.front() == 0x20) variants.emplace_back(ctx.begin() + 1, ctx.end());
+        if (!ctx.empty() && ctx.back() == 0x20) variants.emplace_back(ctx.begin(), ctx.end() - 1);
+        // Every CRLF pair collapsed to a single LF.
+        std::vector<unsigned char> collapsed;
+        bool changed{false};
+        for (size_t i = 0; i < ctx.size(); ++i) {
+            if (ctx[i] == 0x0d && i + 1 < ctx.size() && ctx[i + 1] == 0x0a) {
+                changed = true;
+                continue;
+            }
+            collapsed.push_back(ctx[i]);
+        }
+        if (changed) variants.push_back(collapsed);
+
+        for (const auto& variant : variants) {
+            BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, sig, variant, pubkey), vec["comment"].get_str() << ", altered context");
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(malformed_input)
 {
     const std::vector<unsigned char> pubkey(shrincs::PUBKEY_SIZE, 0x42);
