@@ -69,6 +69,41 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
             other_ctx.back() ^= 1;
         }
         BOOST_CHECK(!shrincs::Verify(msg, sig, other_ctx, pubkey));
+
+        // Single-bit changes to the context or message bytes on either side of
+        // a SHA-256 block boundary of the hashed input must be rejected, with
+        // the key and signature unchanged. The bytes before the 2-byte context
+        // prefix are R, pk_seed, one root and (stateful only) the 9-byte leaf.
+        // After the context come a 16-byte root and then the message.
+        const size_t ctx_start{(sig.size() == shrincs::STATELESS_SIGNATURE_SIZE ? size_t{48} : size_t{57}) + 2};
+        const size_t msg_start{ctx_start + ctx.size() + 16};
+        for (const unsigned char mask : {0x01, 0x80}) {
+            for (size_t i = 0; i < ctx.size(); ++i) {
+                const size_t at{(ctx_start + i) % 64};
+                if (at != 63 && at != 0) continue;
+                auto bad{ctx};
+                bad[i] ^= mask;
+                BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, sig, bad, pubkey), vec["comment"].get_str() << ", context byte " << i);
+            }
+            for (size_t i = 0; i < msg.size(); ++i) {
+                const size_t at{(msg_start + i) % 64};
+                if (at != 63 && at != 0) continue;
+                auto bad{msg};
+                bad[i] ^= mask;
+                BOOST_CHECK_MESSAGE(!shrincs::Verify(bad, sig, ctx, pubkey), vec["comment"].get_str() << ", message byte " << i);
+            }
+        }
+
+        // Each bit of the first context byte is bound, and a non-empty context
+        // cannot be dropped.
+        if (!ctx.empty()) {
+            for (unsigned bit = 0; bit < 8; ++bit) {
+                auto bad{ctx};
+                bad[0] ^= static_cast<unsigned char>(1U << bit);
+                BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, sig, bad, pubkey), vec["comment"].get_str() << ", first context byte bit " << bit);
+            }
+            BOOST_CHECK(!shrincs::Verify(msg, sig, {}, pubkey));
+        }
         BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, std::span{pubkey}.first(47)));
     }
     BOOST_CHECK_GE(valid, 25U);
