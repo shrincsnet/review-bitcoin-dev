@@ -308,4 +308,23 @@ BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
 }
 
+BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf_checks_prevout)
+{
+    CMutableTransaction mtx;
+    mtx.vin.resize(1);
+    // A witness that has the shape of an ECC leaf spend: a 33-byte control block of leaf version 0xc4 or 0xc5.
+    mtx.vin[0].scriptWitness.stack = {{}, std::vector<unsigned char>(33, P2MR_LEAF_ECC | 1)};
+    const CTransaction tx{mtx};
+
+    const CTxOut p2mr{0, CScript{} << OP_2 << std::vector<unsigned char>(32, 1)};
+    const CTxOut taproot{0, CScript{} << OP_1 << std::vector<unsigned char>(32, 1)};
+    const CTxOut p2a{0, CScript{} << OP_1 << std::vector<unsigned char>{0x4e, 0x73}};
+
+    // A genuine P2MR spend matches.
+    BOOST_CHECK(MaySpendP2MREccLeaf(tx, std::vector<CTxOut>{p2mr}));
+    // P2A and Taproot spends with the same witness do not.
+    BOOST_CHECK(!MaySpendP2MREccLeaf(tx, std::vector<CTxOut>{p2a}));
+    BOOST_CHECK(!MaySpendP2MREccLeaf(tx, std::vector<CTxOut>{taproot}));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

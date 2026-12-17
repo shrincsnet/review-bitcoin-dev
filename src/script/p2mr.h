@@ -12,6 +12,7 @@
 
 class COutPoint;
 class CTransaction;
+class CTxOut;
 
 /**
  * The P2MR Tripwire.
@@ -56,5 +57,13 @@ const COutPoint& GetP2MRTripwireMarker();
  * negatives.
  */
 bool MaySpendP2MREccLeaf(const CTransaction& tx);
+
+/**
+ * Like the overload above, but also looks at the outputs the transaction
+ * spends (one per input, in order): only an input spending a witness version 2
+ * output can spend through the ECC leaf version of P2MR, so witnesses of
+ * other spends, such as P2A or Taproot, never match.
+ */
+bool MaySpendP2MREccLeaf(const CTransaction& tx, std::span<const CTxOut> spent_outputs);
 
 #endif // BITCOIN_SCRIPT_P2MR_H
