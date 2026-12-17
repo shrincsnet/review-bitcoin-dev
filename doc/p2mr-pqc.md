@@ -20,7 +20,11 @@ versions"). There is no key that a secp256k1 signature alone signs for.
 P2MR from its activation height: key type `0x07` was an unknown (anyone-can-spend)
 type before, and 98-byte keys of the ECC leaf version were unknown too. There is
 no new deployment. A signet that ran the earlier rules must be started again from
-a new genesis (or a new `signetchallenge`), with all nodes on this version.
+a new `signetchallenge` and a new data directory, with all nodes on this version.
+Nothing in the node detects an earlier network, so an in-place upgrade starts
+without a warning. The signet genesis block is fixed in the code, so a new
+genesis cannot be configured, and a changed challenge in an old data directory
+fails as a corrupted block database.
 
 The design post is a sketch, not a specification. Where it leaves a choice open,
 this document says what the code does: those choices are this branch's own, and
@@ -40,6 +44,10 @@ type `witness_v2_p2mr`.
 
 Leaf and branch hashes are those of BIP 341 (`TapLeaf` and `TapBranch` tagged
 hashes). There is no internal key and no tweak.
+
+A descriptor wallet with private keys disabled can also register a known P2MR
+output script and recognise payments to it. The script stays unsolvable for the
+wallet, and registering it reveals no script tree.
 
 ## Spending
 
@@ -207,7 +215,10 @@ The node records the tripping in the UTXO set, as a coin at an outpoint that no
 transaction has, with the height of the tripping block and a script that cannot be
 satisfied. A reorganization of that block removes it. When the Tripwire trips,
 the mempool drops the transactions that may spend through the ECC leaf version,
-and refuses new ones.
+and refuses new ones. Their unconfirmed descendants leave the mempool with
+them, whichever leaf version those spend through. An owner who re-signs the same
+transaction through the PQC leaf version keeps its transaction ID, so the
+descendants can then be sent again.
 
 ## Standardness
 
@@ -234,7 +245,12 @@ height on every node of the network:
 
 All nodes of the network must use the same height, and a node without this branch
 (or without the option) does not enforce the rules: it follows the chain as long
-as the miners enforce them, which is what makes this a soft fork. Mine with
+as the miners enforce them, which is what makes this a soft fork. This holds
+only with the default block time of 600 seconds. `signetblocktime` is a setting
+of this branch and is not part of the soft fork: a node without it retargets
+difficulty every 2016 blocks, where 150 seconds gives 8064, and rejects block
+4032 as `bad-diffbits`. If `signetblocktime` is set, every node needs this
+branch, with the same value. Mine with
 `contrib/signet/miner` as on any custom signet (see `contrib/signet/README.md`).
 
 `getdeploymentinfo` shows the deployment and the `P2MR` script flag, and
@@ -265,7 +281,8 @@ message it signs. `contrib/p2mr/gen_hybrid_secp256k1_vectors.py` writes it,
 deterministically, and the `p2mr_tests` unit test checks it against the consensus
 code. `src/test/data/p2mr_script_vectors.json` has every spend of
 `test/functional/feature_p2mr.py`, with the result under each set of rules (run
-the test with `TEST_DUMP_DIR` set to write it). The signers are in
+the test with `TEST_DUMP_DIR` set to write it; this needs Python 3.11 or newer, and `feature_p2mr.py` skips on
+older versions without writing the file). The signers are in
 `test/functional/test_framework/p2mr.py`.
 
 ## Choices this branch makes
@@ -304,8 +321,13 @@ not offered.
   Python implementation of P-521. SHRINCS itself is a draft with no finished
   security proof.
 - **No signing in the node.** The wallet, descriptors, PSBT and `signrawtransaction`
-  know nothing of P2MR. The wallet can pay to a P2MR address and nothing else.
+  know nothing of P2MR. The wallet can pay to a P2MR address, and a descriptor
+  wallet with private keys disabled can watch a known P2MR script and recognise
+  receipts to it. It does nothing else.
   The only signers are the test-only ones in `test/functional/test_framework`.
+  After the Tripwire trips, a spend dropped from the mempool has to be signed again
+  through the PQC leaf version by whoever holds the keys. Its transaction ID does
+  not change, so its unconfirmed descendants can be broadcast again as they were.
 - **P-521 verification is slow:** about 0.9 ms per signature on one core of the
   machine this was written on, some 30 times a secp256k1 Schnorr signature. By
   that figure, a block full of them (about 20,000) would take 15 to 20 seconds
