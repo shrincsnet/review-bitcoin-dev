@@ -7,7 +7,26 @@
 See doc/p2mr-pqc.md for the rules.
 
 WARNING: the signers here are slow, deterministic and keep no durable signing
-state. Do not use them for anything but tests."""
+state. Do not use them for anything but tests.
+
+How the test material is derived, so that another implementation can reproduce it:
+
+- SHRINCS keys: the key generation input is SHA-384 of the seed string (for
+  example b"one"). The structure is two bytes, [balanced (0 or 1), depth].
+- SHRINCS signatures: the context is empty and no auxiliary randomness is
+  passed, so the signer's zero default is used. Nothing is drawn from a random
+  source.
+- Signing counter: a ShrincsKey starts at counter 0. Every stateful signature
+  uses the current counter and then increments it, so signatures must be made
+  in the order the test cases are listed. A stateless signature does not use or
+  change the counter.
+- P-521 keys: derived deterministically from a seed string by
+  crypto.p521.generate_key.
+- secp256k1 keys: the secret key is
+  SHA-256(b"P2MR test secp256k1 key" + seed) as an integer, reduced modulo
+  (curve order - 1), plus one. BIP 340 signatures use zero auxiliary
+  randomness unless the test passes some.
+"""
 from collections import namedtuple
 import hashlib
 
