@@ -2244,7 +2244,9 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
         // It is spent like a Taproot script path, with a control block that has no internal key.
         if (stack.size() == 0) return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_WITNESS_EMPTY);
         if (stack.size() < 2) return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
-        if (!stack.back().empty() && stack.back()[0] == ANNEX_TAG) {
+        // An annex needs at least three elements (see doc/p2mr-pqc.md). Keep this
+        // in sync with MaySpendP2MREccLeaf in script/p2mr.cpp.
+        if (stack.size() >= 3 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) {
             // With an annex there are at least three elements.
             if (stack.size() == 2) return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
             // Drop annex (this is non-standard; see IsWitnessStandard)
