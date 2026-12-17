@@ -1179,7 +1179,15 @@ bool MemPoolAccept::ConsensusScriptChecks(Workspace& ws)
     // There is a similar check in CreateNewBlock() to prevent creating
     // invalid blocks (using TestBlockValidity), however allowing such
     // transactions into the mempool can be exploited as a DoS attack.
-    script_verify_flags currentBlockScriptVerifyFlags{GetBlockScriptFlags(*m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
+    // Evaluate the flags for the block that would be mined next (tip + 1), so that
+    // deployments reported active by DeploymentActiveAfter (as the RPCs do) are
+    // included. The temporary index only needs a parent, height and a non-null hash.
+    const uint256 next_block_placeholder_hash{};
+    CBlockIndex next_block_index;
+    next_block_index.pprev = m_active_chainstate.m_chain.Tip();
+    next_block_index.nHeight = m_active_chainstate.m_chain.Tip()->nHeight + 1;
+    next_block_index.phashBlock = &next_block_placeholder_hash;
+    script_verify_flags currentBlockScriptVerifyFlags{GetBlockScriptFlags(next_block_index, m_active_chainstate.m_chainman)};
     if ((currentBlockScriptVerifyFlags & SCRIPT_VERIFY_P2MR) && IsP2MRTripwireTripped(m_active_chainstate.CoinsTip())) {
         currentBlockScriptVerifyFlags |= SCRIPT_VERIFY_P2MR_ECC_DISABLED;
     }
