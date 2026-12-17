@@ -268,6 +268,8 @@ util::Result<CoinsResult> FetchSelectedInputs(const CWallet& wallet, const CCoin
     CoinsResult result;
     const bool can_grind_r = wallet.CanGrindR();
     std::map<COutPoint, CAmount> map_of_bump_fees = wallet.chain().calculateIndividualBumpFees(coin_control.ListSelected(), coin_selection_params.m_effective_feerate);
+    // The single unconfirmed v3 parent shared by all pre-selected v3 inputs, if any.
+    std::optional<Txid> truc_parent_txid;
     for (const COutPoint& outpoint : coin_control.ListSelected()) {
         int64_t input_bytes = coin_control.GetInputWeight(outpoint).value_or(-1);
         if (input_bytes != -1) {
@@ -285,6 +287,19 @@ util::Result<CoinsResult> FetchSelectedInputs(const CWallet& wallet, const CCoin
                     return util::Error{strprintf(_("Can't spend unconfirmed version 3 pre-selected input with a version %d tx"), coin_control.m_version)};
                 } else if (coin_control.m_version == TRUC_VERSION && parent_tx.GetTx()->version != TRUC_VERSION) {
                     return util::Error{strprintf(_("Can't spend unconfirmed version %d pre-selected input with a version 3 tx"), parent_tx.GetTx()->version)};
+                } else if (parent_tx.GetTx()->version == TRUC_VERSION) {
+                    // Both the parent and the spending tx are v3: a v3 child may only have one unconfirmed parent,
+                    // and that parent must not itself have unconfirmed ancestors.
+                    const Txid& parent_txid = parent_tx.GetTx()->GetHash();
+                    if (truc_parent_txid && *truc_parent_txid != parent_txid) {
+                        return util::Error{_("Can't spend pre-selected inputs from multiple unconfirmed version 3 parents in one version 3 tx")};
+                    }
+                    size_t ancestors, unused_cluster_count;
+                    wallet.chain().getTransactionAncestry(parent_txid, ancestors, unused_cluster_count);
+                    if (ancestors > 1) {
+                        return util::Error{strprintf(_("Can't spend pre-selected input %s: its unconfirmed version 3 parent already has an unconfirmed ancestor"), outpoint.ToString())};
+                    }
+                    truc_parent_txid = parent_txid;
                 }
             }
         } else {
@@ -332,6 +347,24 @@ CoinsResult AvailableCoins(const CWallet& wallet,
     const bool only_safe = {coinControl ? !coinControl->m_include_unsafe_inputs : true};
     const bool can_grind_r = wallet.CanGrindR();
     std::vector<COutPoint> outpoints;
+
+    // The TRUC checks below need a coin control to know the version of the tx being built.
+    const bool check_trucness = params.check_version_trucness && coinControl;
+
+    // If the user pre-selected an unconfirmed v3 input, any other unconfirmed v3 coin we offer
+    // must come from that same parent (a v3 tx can have only one unconfirmed parent).
+    std::optional<Txid> preset_truc_txid;
+    if (check_trucness && coinControl->m_version == TRUC_VERSION) {
+        for (const COutPoint& preset : coinControl->ListSelected()) {
+            const auto preset_txo = wallet.GetTXO(preset);
+            if (!preset_txo) continue;
+            const CWalletTx& preset_tx = preset_txo->GetWalletTx();
+            if (preset_tx.GetTx()->version == TRUC_VERSION && wallet.GetTxDepthInMainChain(preset_tx) == 0) {
+                preset_truc_txid = preset.hash;
+                break;
+            }
+        }
+    }
 
     std::set<Txid> trusted_parents;
     // Cache for whether each tx passes the tx level checks (first bool), and whether the transaction is "safe" (second bool)
@@ -394,7 +427,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                 safeTx = false;
             }
 
-            if (nDepth == 0 && params.check_version_trucness) {
+            if (nDepth == 0 && check_trucness) {
                 if (coinControl->m_version == TRUC_VERSION) {
                     if (wtx.GetTx()->version != TRUC_VERSION) continue;
                     // this unconfirmed v3 transaction already has a child
@@ -468,7 +501,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
         auto available_output_type = GetOutputType(type, is_from_p2sh);
         auto available_output = COutput(outpoint, output, nDepth, input_bytes, solvable, tx_safe, wtx.GetTxTime(), tx_from_me, feerate);
-        if (wtx.GetTx()->version == TRUC_VERSION && nDepth == 0 && params.check_version_trucness) {
+        if (wtx.GetTx()->version == TRUC_VERSION && nDepth == 0 && check_trucness) {
             unconfirmed_truc_coins.emplace_back(available_output_type, available_output);
             auto [it, _] = truc_txid_by_value.try_emplace(wtx.GetTx()->GetHash(), 0);
             it->second += output.nValue;
@@ -495,12 +528,13 @@ CoinsResult AvailableCoins(const CWallet& wallet,
     // This could be improved in the future by encoding these restrictions in
     // the coin selection itself so that we don't have to filter out
     // other unconfirmed TRUC coins beforehand.
-    if (params.check_version_trucness && unconfirmed_truc_coins.size() > 0) {
+    if (check_trucness && unconfirmed_truc_coins.size() > 0) {
         auto highest_value_truc_tx = std::max_element(truc_txid_by_value.begin(), truc_txid_by_value.end(), [](const auto& tx1, const auto& tx2){
                 return tx1.second < tx2.second;
                 });
 
-        const Txid& truc_txid = highest_value_truc_tx->first;
+        // A pre-selected unconfirmed v3 parent takes precedence over the highest-value one.
+        const Txid& truc_txid = preset_truc_txid ? *preset_truc_txid : highest_value_truc_tx->first;
         for (const auto& [type, output] : unconfirmed_truc_coins) {
             if (output.outpoint.hash == truc_txid) {
                     result.Add(type, output);
