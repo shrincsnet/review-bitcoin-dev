@@ -166,7 +166,7 @@ static int ComputeNextBlockAndDepth(const CBlockIndex& tip, const CBlockIndex& b
     return &blockindex == &tip ? 1 : -1;
 }
 
-static const CBlockIndex* ParseHashOrHeight(const UniValue& param, ChainstateManager& chainman)
+static const CBlockIndex* ParseHashOrHeight(const UniValue& param, ChainstateManager& chainman, bool require_active_chain = false)
 {
     LOCK(::cs_main);
     CChain& active_chain = chainman.ActiveChain();
@@ -188,6 +188,10 @@ static const CBlockIndex* ParseHashOrHeight(const UniValue& param, ChainstateMan
 
         if (!pindex) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Block not found");
+        }
+
+        if (require_active_chain && !active_chain.Contains(*pindex)) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Block is not in the active chain");
         }
 
         return pindex;
