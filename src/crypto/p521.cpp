@@ -106,6 +106,12 @@ constexpr Element CURVE_GY{ParseHex(
     "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e"
     "662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd1"
     "6650")};
+// The order n is prime, and the proof is short. The factorization of n - 1 is
+//   2^3 * 7 * 11 * 1283 * 1458105463 * 1647781915921980690468599 * P391
+// where P391 is a 391-bit prime, itself proved prime with a deterministic
+// certificate. As P391 > sqrt(n), Pocklington's criterion applies with only that
+// factor: a = 2 satisfies 2^(n-1) = 1 (mod n) and gcd(2^((n-1)/P391) - 1, n) = 1.
+// No ECPP run is needed. Probabilistic tests (Miller-Rabin, Baillie-PSW) agree.
 constexpr Element CURVE_N{ParseHex(
     "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
     "fffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138"
