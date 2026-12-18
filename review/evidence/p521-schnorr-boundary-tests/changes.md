@@ -1,0 +1,10 @@
+# Changes and sources — Add P-521 Schnorr boundary tests for r, s and e and document the r range
+
+The current 64 vector rows and bit-flip tests are all passed by verifiers that wrongly reject r = 0, r >= n, s = 0 or e = 0, so those boundaries are untested. Add unit tests that call the verification path with injected challenges, and test the field-range predicate at n, p-1 and p. Also document that 0 <= r < p permits r = 0 on P-521, and fix the comment on the 'r = 0' vector row, which actually tests a wrong r.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `src/crypto/p521.cpp` | Split the verification equation out of VerifySchnorr into a function that takes the challenge, so tests can use challenges such as 0 that no message produces; VerifySchnorr behaves as before. | [FND-089853](https://shrincs.review/findings/FND-089853/) · [FND-089416](https://shrincs.review/findings/FND-089416/) · [FND-089351](https://shrincs.review/findings/FND-089351/) · [FND-086039](https://shrincs.review/findings/FND-086039/) |
+| `src/test/p521_tests.cpp` | Added tests for e = 0, s = 0 and s = n, r = 0, r in [n, p), r = p and r of 522 bits, using inputs where R is known (e = n-1 with s = 0 gives R = P). | [FND-089853](https://shrincs.review/findings/FND-089853/) · [FND-089416](https://shrincs.review/findings/FND-089416/) · [FND-089351](https://shrincs.review/findings/FND-089351/) · [FND-086039](https://shrincs.review/findings/FND-086039/) |
+| `src/test/data/p521_schnorr_vectors.json` | The comments of the s = 0 and r = 0 rows now say they are wrong signatures, not checks that zero values are rejected. | [FND-089416](https://shrincs.review/findings/FND-089416/) · [FND-089351](https://shrincs.review/findings/FND-089351/) |
+| `doc/p2mr-pqc.md` | States that r = 0, s = 0, e = 0 and r in [n, p) are valid, and that vectors with r in [n, p) are infeasible to generate. | [FND-086039](https://shrincs.review/findings/FND-086039/) · [FND-089351](https://shrincs.review/findings/FND-089351/) · [FND-089416](https://shrincs.review/findings/FND-089416/) · [FND-089853](https://shrincs.review/findings/FND-089853/) |

@@ -1,0 +1,8 @@
+# Changes and sources — Correct P-521 twist factorization and security figures in the P2MR PQC notes
+
+Several numeric claims about the P-521 twist and related bounds do not match recomputation. The twist order factors as 5·7·69697531·635884237·P461, giving 230.29-bit twist rho, not ~514-bit/~257-bit. The x-only leakage figures and the CRT modulus are also off. The adversary-adversary KeyAgg collision bound is ~2^256 when a2=1, not ~2^260.5. P-224 has p ≡ 1 mod 4, so its two-root expected trial count is 310.5, not 155.3.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `doc/p2mr-pqc.md` | Adds the corrected twist factorization, 230.29-bit twist rho, 1,551,184,646,225,159,645 modulus, 59.43/56.77-bit x-only leakage, 2^256 KeyAgg bound and p mod 4 trial-count split. | [FND-088377](https://shrincs.review/findings/FND-088377/) · [FND-088939](https://shrincs.review/findings/FND-088939/) · [FND-088842](https://shrincs.review/findings/FND-088842/) · [FND-088479](https://shrincs.review/findings/FND-088479/) · [FND-089035](https://shrincs.review/findings/FND-089035/) |
+| `src/crypto/p521.cpp` | Comment-only note beside the curve constants recording the twist order and that LiftX accepts only points on the +b curve. | [FND-088377](https://shrincs.review/findings/FND-088377/) · [FND-088939](https://shrincs.review/findings/FND-088939/) · [FND-088842](https://shrincs.review/findings/FND-088842/) |
