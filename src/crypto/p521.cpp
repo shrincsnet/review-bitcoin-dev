@@ -456,9 +456,20 @@ bool IsValidPubKey(Bytes pubkey)
     return pubkey.size() == PUBKEY_SIZE && LiftX(pubkey).has_value();
 }
 
+bool VerifySchnorrWithChallenge(Bytes sig, Bytes pubkey, Bytes challenge);
+
 bool VerifySchnorr(Bytes message, Bytes sig, Bytes pubkey)
 {
     if (pubkey.size() != PUBKEY_SIZE || sig.size() != SIGNATURE_SIZE) return false;
+    const Element e{TaggedChallenge(sig.first(ELEMENT_SIZE), pubkey, message)};
+    return VerifySchnorrWithChallenge(sig, pubkey, e);
+}
+
+// The verification equation with the challenge e given instead of hashed, so that
+// tests can reach values of e (such as 0) that no message produces.
+bool VerifySchnorrWithChallenge(Bytes sig, Bytes pubkey, Bytes challenge)
+{
+    if (pubkey.size() != PUBKEY_SIZE || sig.size() != SIGNATURE_SIZE || challenge.size() != ELEMENT_SIZE) return false;
     const auto P{LiftX(pubkey)};
     if (!P) return false;
     const Bytes r_bytes{sig.first(ELEMENT_SIZE)};
@@ -466,7 +477,7 @@ bool VerifySchnorr(Bytes message, Bytes sig, Bytes pubkey)
     // Fail if r >= p or s >= n.
     if (!FeFromBytes(r_bytes)) return false;
     if (!std::ranges::lexicographical_compare(s_bytes, CURVE_N)) return false;
-    const Element e{TaggedChallenge(r_bytes, pubkey, message)};
+    const Bytes e{challenge};
 
     // R = s*G - e*P, with both scalars processed together.
     static const Affine G{FeFromConstant(CURVE_GX), FeFromConstant(CURVE_GY)};
