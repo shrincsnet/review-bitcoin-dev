@@ -179,7 +179,15 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
 
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
-of hash output so that its bias modulo the 521-bit order is negligible.
+of hash output so that its bias modulo the 521-bit order is negligible: reducing
+1024 uniform bits modulo an order of about 2^521 moves the distribution by at
+most about 2^-503, so no nonce bits leak and a lattice attack on the hidden
+number problem has nothing to work with. Any lattice estimate for biased or
+partially known P-521 nonces is a separate analysis, not a property of this
+signer. It has to be done on the Kannan embedding of dimension `m + 2` (`m`
+signatures plus the embedding and secret columns), not on a lattice of
+dimension `m + 1`. This document does not state quantum resource counts for
+P-521.
 
 ## The Tripwire
 
