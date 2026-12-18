@@ -94,6 +94,21 @@ constexpr Element ParseHex(std::string_view hex)
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
+// Notes on the seed search behind CURVE_B (seeds are successive 20-byte blocks
+// S_0, S_1, ... of a srand48 stream):
+// - No curve built from S_0..S_1134 has prime order. Of those seeds, 583 pass the
+//   Euler criterion; the 1,166 curves of both signs of b were all classified
+//   in earlier merged records, and every order is composite. The exact
+//   prime-order count before S_1135 is therefore 0. This includes the negative
+//   twist at S_1062, whose listed order is composite.
+// - Each of the 584 quadratic-residue seeds could in expectation yield a prime-order
+//   curve for either root of b, so two roots double the expected count. The
+//   observed counts are 1 hit for the positive root and 0 for the negative root.
+// - The chance that a random prime-order curve has embedding degree <= 100 must be
+//   measured over the Hasse interval (width 4*sqrt(p)), not over 2^521: the ratio
+//   is roughly 2^-250 to 2^-242.
+// - The P-192 and P-384 predecessor ranges are found in their own streams
+//   (srand48 seeds 863966734 and 872952608): S_0..S_137 and S_0..S_2686.
 constexpr Element CURVE_B{ParseHex(
     "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef1"
     "09e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b50"
