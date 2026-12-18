@@ -177,6 +177,10 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+The curve is `y^2 = x^3 - 3x + b` (`a = -3`), so it is not a `j = 0` curve:
+the order tables and trace classes of `y^2 = x^3 + b` do not apply to it or to
+its twists, and results derived from them say nothing about this curve.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
