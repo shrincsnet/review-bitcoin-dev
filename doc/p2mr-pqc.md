@@ -297,6 +297,36 @@ not define type `0x02`, which that draft's companion document gives to BIP 340
 over secp256k1: here the types are bitmasks of schemes, and secp256k1 alone is
 not offered.
 
+## Notes on P-521 parameter analysis
+
+These corrections apply to informal analysis of the P-521 parameters
+(`p = 2^521 - 1`, `p + 1 = 2^521`). None of them changes consensus code.
+
+- **Prime density shift.** For a uniform versus a semicircle distribution of
+  values near `p + 1`, the relative density shift is -6.760151e-161
+  (about -2^-532.07) and the absolute shift is -1.871946e-163. An earlier figure
+  of -2.441291e-158 left out a factor of `1/ln(p + 1)` (about 361). Digits
+  beyond double precision (about 16 significant digits) in endpoint densities
+  are not meaningful.
+- **Class number bound.** The explicit bound of Lamzouri, Li and Soundararajan
+  (2015, Theorem 1.5) includes the term `+14*ln(ln|D|)/ln|D|`, which is
+  0.227593 here. With it, the lower bound on `L` is 0.075737, `log2(h)` lies in
+  [256.1142, 264.2230], and the window is 8.1089 bits wide. That is slightly
+  wider than the 8.0655 bits from Littlewood's leading term, not tighter.
+- **Cofactor band probability.** The 1.85% figure is the chance that the least
+  prime factor of the 502-bit cofactor lies between 2^150 and 2^180. The chance
+  that any prime factor lies in that band is about 16.64%.
+- **Sum relation.** Two quantities that add up to `p + 2 = 2^521 + 1` are not
+  always coprime: `p + 2` is divisible by 3, so they share the factor 3 whenever
+  one of them is. The group order minus one is even, since the order is an odd
+  prime. Whether the shifted trace and the group order are correlated is an
+  empirical question that stays open.
+- **Trace and the bits of `p + 1`.** For a Hasse trace `t >= 0` with
+  `t <= floor(2*sqrt(p))`, adding `t` to `2^521` changes only bits 0..261. For
+  `t < 0`, the subtraction borrows through all the trailing zeros of `2^521`:
+  bit 521 becomes 0 and bits 262..520 become 1, so all 260 bits 262..521 flip.
+  The value still changes by less than `2^-259.5` relative to `2^521`.
+
 ## Limits
 
 - **Not reviewed.** The SHRINCS and P-521 verifiers are new code, checked against
