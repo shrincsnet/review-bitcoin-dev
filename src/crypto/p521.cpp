@@ -307,7 +307,14 @@ Fe Inverse(const Fe& a)
     return Mul(SqrN(Pow2_519m1(a), 2), a);
 }
 
-/** A square root of a, if one exists: a^((p + 1) / 4) = a^(2^519), as p = 3 (mod 4). */
+/**
+ * A square root of a, if one exists: a^((p + 1) / 4) = a^(2^519), as p = 3 (mod 4).
+ *
+ * Choosing this power is a convention of this code, not a NIST requirement: if r is
+ * a square root of a, so is -r, and both satisfy the curve equation. Callers that
+ * need a particular sign (LiftX picks the even Y coordinate) must fix it themselves,
+ * and anything comparing against an outside implementation should accept either sign.
+ */
 std::optional<Fe> Sqrt(const Fe& a)
 {
     const Fe root{SqrN(a, 519)};
