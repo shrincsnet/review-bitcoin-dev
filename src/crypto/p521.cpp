@@ -110,6 +110,27 @@ constexpr Element CURVE_N{ParseHex(
     "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
     "fffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138"
     "6409")};
+// Notes on the order n (analysis notes, not used by the code):
+//
+// n+1 = 450 * 22,193,543 * q_75 * q_145 * q_270 (q_k a prime of k bits). The
+// divisors inside [2^32, 2^64] are 4,993,547,175 and 9,987,094,350 (2^33.22).
+// The Cheon cost sqrt(n/d) + sqrt(d) is 2^244.68 for a budget of 2^32
+// (d = 3,329,031,450) and 2^243.89 for a budget of 2^64. The cofactor left
+// after the known divisor is 488 bits. The 2^220 barrier and the conclusion
+// that ordinary signatures give no oracle are unchanged.
+//
+// n-1: the divisor d = 790328 gives 9.8 bits and a Cheon cost of 2^250.70.
+// Multiplying it by the known factors 1458105463 and
+// 1647781915921980690468599 gives 65.24 bits and a cost of 2^195.26, with a
+// 391-bit cofactor left. Ordinary Schnorr signatures still give no oracle.
+//
+// The Cheon cost is below 2^200 for integer d from 2^121+1 (P-521) or 2^46+1
+// (Decaf448) up to a bound strictly below 2^400. The inequality fails at the
+// closed endpoints 2^121, 2^46 and 2^400.
+//
+// Pollard rho: 521 - log2(n) = 1.382585e-79 and 446 - log2(l) = 1.097094e-67
+// for the Decaf448 order l, so the exact gap 0.5 * log2(n / l) is
+// 37.5 + 5.485469e-68 bits. In practice the gap is 37.5 bits.
 
 /** Bit i (least significant first) of a big-endian number. */
 bool GetBit(Bytes be, unsigned i)
