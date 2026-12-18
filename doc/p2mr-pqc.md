@@ -308,8 +308,16 @@ not offered.
   The only signers are the test-only ones in `test/functional/test_framework`.
 - **P-521 verification is slow:** about 0.9 ms per signature on one core of the
   machine this was written on, some 30 times a secp256k1 Schnorr signature. By
-  that figure, a block full of them (about 20,000) would take 15 to 20 seconds
-  of CPU to check, spread over the script threads; this was not measured. SHRINCS takes about 0.1 ms (stateful) to 0.6 ms
+  that figure, a block full of distinct signatures (about 20,000) would take 15 to
+  20 seconds of CPU to check, spread over the script threads; this was not
+  measured. That bound holds only when every check brings its own signature. A
+  check with a non-empty signature costs 50 units of validation weight, and the
+  budget of an input is its witness size plus 50, so a script that repeats one
+  signature (for example with `OP_2DUP`) pays 50 units per check, however few
+  signature bytes it stores. A block that is almost all witness data allows about
+  80,000 such checks (4,000,000 / 50), which at the same figure is about 72
+  seconds of CPU for P-521; this was not measured either. The 50-unit debit, not
+  the size of a signature, is what binds in the interpreter. SHRINCS takes about 0.1 ms (stateful) to 0.6 ms
   (stateless) with the portable SHA-256, less with SHA-NI. The validation weight
   rule does not account for the difference.
 - Without `unsigned __int128` (32-bit targets, MSVC) the P-521 code falls back
