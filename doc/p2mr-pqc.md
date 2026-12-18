@@ -297,6 +297,35 @@ not define type `0x02`, which that draft's companion document gives to BIP 340
 over secp256k1: here the types are bitmasks of schemes, and secp256k1 alone is
 not offered.
 
+## P-521 and Cheon's attack
+
+This section records the figures for the order `n` of P-521 (`CURVE_N` in
+`src/crypto/p521.cpp`). They matter only to an attacker who has a Diffie-Hellman
+oracle for a P-521 key. Signature verification in this branch offers no such
+oracle, so Schnorr verification over P-521 is not exposed to this attack. This
+section does not affect SHRINCS or the node's verification code.
+
+- **`n - 1`** is `790328 * 1458105463 * 1647781915921980690468599 * P391`, where
+  `P391` is a 391-bit probable prime. Using the known divisor
+  `d = 790328 * 1458105463 * 1647781915921980690468599` (about 130.48 bits), the
+  Cheon cost is `2^195.260` operations, which is 65.240 bits below the generic
+  square-root cost. The figure `2^250.704` holds only for divisors of 790328
+  alone, and is not the minimum over all divisors of `n - 1`.
+- **`n + 1`** is `450 * C_513`, and `C_513` is completely factored into four
+  proved primes of 25, 75, 145 and 270 bits (8, 23, 44 and 82 decimal digits).
+  In particular, the 414-bit remainder left after the 25- and 75-bit primes is
+  the product of the 145-bit and the 270-bit primes. Over the 288 divisors of
+  `n + 1`, the Cheon minima are `2^243.891` when only the 25-bit prime is used,
+  `2^174.589` with a linear oracle query cost, and `2^134.752` with a symmetric
+  cost. Nothing about `n + 1` is left to factor.
+- **Leading ones.** `n` and `n - 2` both begin with 262 one bits (the top bit,
+  31 full `ff` bytes, one more `ff` byte, then five ones of `fa`). `p - 2` begins
+  with 519 one bits.
+
+To reproduce these numbers, read `n` from `CURVE_N`, divide `n - 1` and `n + 1`
+by their small factors, and test each remaining cofactor for primality and for
+further factors. The cost of a divisor `d` is about `sqrt(n / d) + d`.
+
 ## Limits
 
 - **Not reviewed.** The SHRINCS and P-521 verifiers are new code, checked against
