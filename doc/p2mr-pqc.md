@@ -177,6 +177,17 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+  The `s < n` check is part of the rules and is not redundant: `s` has 66 bytes
+  (528 bits) and `2^528` is larger than `128 * n`, so every valid `(r, s)` has at
+  least 127 byte strings `(r, s + k*n)`, for `k = 1..127`, that satisfy the
+  verification equation but are invalid. The challenge does not commit to `s`,
+  and `n*G` is the point at infinity, so such an alias cancels exactly like the
+  original. A batch verifier must therefore apply the exact length checks, the
+  public key and nonce lifting, and the strict `s < n` check to every item before
+  it forms the batch equation. Any claim that a random linear combination of
+  signatures is unlikely to accept an invalid signature holds only for items that
+  passed these checks.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
