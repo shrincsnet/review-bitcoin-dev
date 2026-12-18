@@ -169,7 +169,10 @@ disabling the ECC leaf version disables every ECC-only spending path at once.
 BIP 340 with these changes. `p` is the field size `2^521 - 1`, `n` the order of
 the curve, `G` its generator, and numbers are 66 bytes, big-endian.
 
-- A public key is the X coordinate of a point with an even Y coordinate.
+- A public key is the X coordinate of a point with an even Y coordinate. Of the two
+  square roots of the curve equation, the one with an even Y coordinate is used; which
+  power a given implementation uses to compute a root is a matter of convention, not a
+  NIST requirement, and does not affect validity.
 - Tagged hashes use SHA-512: `hash_tag(x) = SHA512(SHA512(tag) || SHA512(tag) || x)`.
 - To verify a signature `(r, s)` of `m` under the key `P`: fail if `r >= p`,
   `s >= n` or `P` is not on the curve. Let
