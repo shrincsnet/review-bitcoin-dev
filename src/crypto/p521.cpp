@@ -91,7 +91,9 @@ constexpr Element ParseHex(std::string_view hex)
     return out;
 }
 
-// Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
+// Curve parameters of secp521r1, from SEC 2 v2.0 section 2.6.1 (not 2.5.1,
+// which is secp384r1) and NIST SP 800-186 section 3.2.1.5, to which FIPS 186-5
+// delegates the curve parameters. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
 constexpr Element CURVE_B{ParseHex(

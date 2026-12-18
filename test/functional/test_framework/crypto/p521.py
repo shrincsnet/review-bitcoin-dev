@@ -12,7 +12,9 @@ anything but tests."""
 import hashlib
 import unittest
 
-# Curve parameters, from SEC 2 section 2.6.1.
+# Curve parameters, from SEC 2 v2.0 section 2.6.1 (not 2.5.1, which is
+# secp384r1) and NIST SP 800-186 section 3.2.1.5, to which FIPS 186-5
+# delegates the curve parameters.
 P = 2**521 - 1
 B = 0x0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f00
 GX = 0x00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66
