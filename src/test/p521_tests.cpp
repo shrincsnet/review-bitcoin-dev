@@ -67,6 +67,24 @@ BOOST_AUTO_TEST_CASE(pubkey_validity)
     }
     BOOST_CHECK_GT(on_curve, 60U);
     BOOST_CHECK_LT(on_curve, 140U);
+
+    // SEC1 encodings of a valid point (the generator) are not x-only keys.
+    const auto gx{ParseHex("00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66")};
+    const auto gy{ParseHex("011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650")};
+    BOOST_REQUIRE_EQUAL(gx.size(), p521::PUBKEY_SIZE);
+    BOOST_REQUIRE_EQUAL(gy.size(), p521::PUBKEY_SIZE);
+    BOOST_CHECK(p521::IsValidPubKey(gx));
+    for (const uint8_t prefix : {uint8_t{0x02}, uint8_t{0x03}}) {
+        std::vector<unsigned char> compressed{prefix};
+        compressed.insert(compressed.end(), gx.begin(), gx.end());
+        BOOST_CHECK_EQUAL(compressed.size(), 67U);
+        BOOST_CHECK(!p521::IsValidPubKey(compressed));
+    }
+    std::vector<unsigned char> uncompressed{0x04};
+    uncompressed.insert(uncompressed.end(), gx.begin(), gx.end());
+    uncompressed.insert(uncompressed.end(), gy.begin(), gy.end());
+    BOOST_CHECK_EQUAL(uncompressed.size(), 133U);
+    BOOST_CHECK(!p521::IsValidPubKey(uncompressed));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
