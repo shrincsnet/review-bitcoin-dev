@@ -297,6 +297,32 @@ not define type `0x02`, which that draft's companion document gives to BIP 340
 over secp256k1: here the types are bitmasks of schemes, and secp256k1 alone is
 not offered.
 
+## Notes on discarded P-521 candidate curves
+
+This section records the corrected results of an earlier screen of alternative
+curve candidates. It does not affect the code: the verifier uses the NIST curve
+secp521r1, with the constants in `src/crypto/p521.cpp`.
+
+In the notes below, `b` is the principal quadratic-residue root of a seed, and
+the curve under test is `E(-b)` with `-b = p - b`. Taking `min(b, p - b)` before
+negating tests `E(+b)` whenever `b > p/2`, which is wrong.
+
+- **S_930..S_935.** A root `x0` of the 3-division polynomial gives a rational
+  point of order 3 on `E(-b)` only if `x0^3 - 3*x0 - b` is a square. When it is
+  not a square, the point lies on `E(+b)` and 3 does not divide `#E(-b)`.
+  Index 930 is therefore excluded by `2 | #E` only, and 931, 933 and 935
+  survive.
+- **S_980..S_989.** With `-b = p - b` taken from the principal root, `6 | #E`
+  holds for 981 and 984, and index 989 has `3 | #E(-b)`. Only 985 survives.
+- **S_120..S_239.** The canonical partition is 56 seeds that fail Euler's
+  criterion, 40 with even order, 10 with odd order and a rational point of
+  order 3, and 14 survivors: 133, 140, 142, 146, 153, 173, 179, 181, 182, 185,
+  186, 197, 206 and 235.
+- **Smallest cofactor.** S_261 and S_906 are verified candidates with exact
+  cofactor `h = 16`: each has order 16 times a 518-bit prime. The smallest
+  recorded cofactor among discarded candidates is therefore at most 16, not
+  619.
+
 ## Limits
 
 - **Not reviewed.** The SHRINCS and P-521 verifiers are new code, checked against
