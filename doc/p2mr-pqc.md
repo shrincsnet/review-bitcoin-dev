@@ -312,6 +312,23 @@ not offered.
   of CPU to check, spread over the script threads; this was not measured. SHRINCS takes about 0.1 ms (stateful) to 0.6 ms
   (stateless) with the portable SHA-256, less with SHA-NI. The validation weight
   rule does not account for the difference.
+- **P-521 security estimates.** These are back-of-the-envelope figures, not a
+  proof. Generic discrete-log attacks (Pollard rho) cost about
+  sqrt(pi*n/4), or 2^260.33 group operations; the raw 2^260.5 figure is
+  sqrt(n), and negation brings it to about 2^260.0. The conventional target is
+  256 bits. n-1 is fully factored: after a 50-bit part, the remaining 471-bit
+  cofactor is the product of an 81-bit prime (1,647,781,915,921,980,690,468,599)
+  and a 391-bit prime. With the 130.48-bit divisor these give, the Cheon-style
+  attack would cost about 2^195.26 operations (earlier estimates of 2^235.48 used
+  only a 50-bit divisor). This needs auxiliary powers of the public key (such as
+  a*G and a^d*G), which Schnorr signatures do not expose. The twist of the curve
+  has order 5 * 7 * 69,697,531 * 635,884,237 * P_461, so a scalar multiplication on an
+  unvalidated twist point would leak a secret modulo
+  1,551,184,646,225,159,645 (60.43 bits), not only modulo 35. The node never
+  does this: `LiftX` rejects every X coordinate that is not on the curve, which
+  includes twist points. A 256-bit collision bound, such as SHA-512's, matches the
+  256-bit target, but stays 4.0 to 4.5 bits below the raw 260.0 to 260.5-bit
+  Pollard-rho margin.
 - Without `unsigned __int128` (32-bit targets, MSVC) the P-521 code falls back
   to a portable 128-bit type and is slower still.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
