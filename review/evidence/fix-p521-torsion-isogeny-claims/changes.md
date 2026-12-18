@@ -1,0 +1,7 @@
+# Changes and sources — Correct torsion, isogeny and point-counting claims for P-521 candidate curves
+
+Several algebraic statements are wrong. An x-only gcd is read as proving 11 divides the order, the 7-torsion twist list includes seeds with none, and the volcano rate is 1/20, not 1/15. Other errors: the 5-mod-8 test used the wrong discriminant, the 3-torsion check used the wrong curve family, the SEA sieve tested the wrong divisibility, and negation was misread as preserving low-k curves.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `doc/p2mr-pqc.md` | Adds a short, accurate note that only the fixed secp521r1 parameters (prime order, cofactor 1) are relied on and that candidate-curve torsion, volcano, sieve and twist statistics are out of scope, since the cited claims are not present in this tree. | [FND-099700](https://shrincs.review/findings/FND-099700/) · [FND-099980](https://shrincs.review/findings/FND-099980/) · [FND-100438](https://shrincs.review/findings/FND-100438/) · [FND-100677](https://shrincs.review/findings/FND-100677/) · [FND-102924](https://shrincs.review/findings/FND-102924/) · [FND-103175](https://shrincs.review/findings/FND-103175/) · [FND-103451](https://shrincs.review/findings/FND-103451/) |
