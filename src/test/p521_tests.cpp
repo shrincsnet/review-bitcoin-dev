@@ -18,6 +18,12 @@ BOOST_FIXTURE_TEST_SUITE(p521_tests, BasicTestingSetup)
 
 // The vectors come from an independent implementation with Python integers,
 // test/functional/test_framework/crypto/p521.py.
+// Note on coverage: the "s = n", "r = p" and "r = 2^528 - 1" vectors are
+// invalid for the range checks, but they would also fail the later checks
+// (x(R) == r, even Y of R) if the range checks were relaxed. They therefore do
+// not isolate s < n or r < p. Vectors that do would need valid signatures with
+// s = n or r = p whose R satisfies the remaining checks; those have to be
+// generated with signing code.
 BOOST_AUTO_TEST_CASE(reference_vectors)
 {
     const UniValue vectors{read_json(json_tests::p521_schnorr_vectors)};
