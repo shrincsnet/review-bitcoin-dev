@@ -181,6 +181,30 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+Notes on the group order, for reviewers comparing P-521 with other curves. None of
+this changes the rules above.
+
+- The 200000-smooth part of `n - 1` is 790328. The remaining 502-bit cofactor is
+  not an unfactored leftover: it is 1458105463 times 1647781915921980690468599
+  times a 391-bit integer. The divisor 790328 times those two known factors gives
+  a Cheon-style cost of about 2^195.26.
+- For `n + 1`, the 488-bit rest is already split into primes of 75, 145 and 270
+  bits. Over all 288 divisors the smallest cost is about 2^134.752 (about
+  2^174.589 if `d` is added to the square root term). The figure 2^243.89 only
+  holds for divisors below 2^40.
+- The 502-, 513-, 516- and 521-bit cofactors are all composite.
+- For the curve class with `a = 0`, the prime subgroup order `q` has
+  `q + 1 = 2 * 11 * 1427` (14.9 bits), to compare with 8.8 bits for P-521. The
+  larger 48.2-bit figure belongs to the full group order plus one, not to `q + 1`.
+- With the closed form 260.5 - 0.5 * log2(6h), a 256-bit margin holds exactly
+  when `6h <= 512`, so for every cofactor `h` up to 85.
+- Curve448 discriminant `4p - t^2`: 450 bits (0.724 * 4p, +1.54 bits over `p`).
+  P-521: 523 bits (0.984 * 4p, +1.98 bits over `p`). The 446-bit figure is the
+  size of Curve448's prime subgroup order, not of the discriminant.
+
+`TestFrameworkP521.test_order_factors` in the test framework checks the factors of
+`n - 1` above.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of

@@ -141,6 +141,18 @@ class TestFrameworkP521(unittest.TestCase):
         self.assertIs(point_mul(ORDER, G), INFINITY)
         self.assertEqual(point_mul(ORDER - 1, G), (GX, P - GY))
 
+    def test_order_factors(self):
+        # Known factors of ORDER - 1, see doc/p2mr-pqc.md.
+        small = 790328
+        q1 = 1458105463
+        q2 = 1647781915921980690468599
+        self.assertEqual((ORDER - 1) % small, 0)
+        self.assertEqual((ORDER - 1) % q1, 0)
+        self.assertEqual((ORDER - 1) % q2, 0)
+        self.assertEqual((ORDER - 1) % (small * q1 * q2), 0)
+        # The 256-bit margin 260.5 - 0.5 * log2(6h) holds exactly when 6h <= 512.
+        self.assertEqual(max(h for h in range(1, 200) if 6 * h <= 512), 85)
+
     def test_sign_verify(self):
         for i in range(4):
             seckey, pubkey = generate_key(bytes([i]))
