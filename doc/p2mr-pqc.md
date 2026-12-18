@@ -177,6 +177,13 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+The curve is the fixed standard secp521r1 (SEC 2 section 2.6.1), not a searched
+or generated one. The code relies only on its group having prime order `n` with
+cofactor 1, so the curve has no points of small order and the verifier has no
+special case for them. This document makes no claims about torsion, isogeny
+volcanoes, point-counting sieves or twists of other candidate curves over this
+field: those belong to curve-search notes, not to the consensus rules.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
