@@ -181,6 +181,28 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+**Auxiliary-input attacks.** Cheon-style attacks on the discrete logarithm need an
+oracle that returns multiples of a secret key. Verifying a signature offers none,
+so standard Schnorr over P-521 is unaffected. The figures below are for reference
+only, and the cost of each attack is in group operations:
+
+- For `n - 1`, every divisor should include the known 81-bit prime factor and the
+  391-bit prime cofactor. The best known cost is then 2^195.26, not 2^235.48. For
+  a hypothetical extra 128-bit factor, the same formula gives about 2^131.6, not
+  2^171.5. The complete factorization rules out such a factor.
+- For `n + 1`, we have `n + 1 = 450 * 22193543 * C_488`, where 22193543 is prime
+  and `C_488` is a 488-bit composite. With the divisor 9,987,094,350 the cost is
+  2^243.891, not 2^256.09.
+- The 2.56e52 factor at which the `n + 1` cost crosses the `n - 1` cost holds only
+  for the symmetric `sqrt(d')` variant of the formula. With the literal `+d'`
+  formula, the minimum for `n + 1` is 2^174.585, above the `n - 1` value of
+  2^169.045 (the 40-digit-factor case).
+- On the quadratic twist, 60.43 bits is only the cheap small-subgroup bound. A
+  query point whose order is a 461-bit prime leaks 460.57 bits of the scalar, and a
+  full-order twist point leaks all 521 bits. This matters only for code that
+  multiplies unvalidated points by a secret scalar. The verifier here handles
+  public data only, and `LiftX` accepts only points on the curve itself.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
