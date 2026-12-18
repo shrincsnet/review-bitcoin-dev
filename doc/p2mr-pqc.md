@@ -318,6 +318,24 @@ not offered.
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
 
+### Reference values for P-521 candidate-curve analysis
+
+Notes about alternative P-521 candidate curves (not the secp521r1 parameters
+used by the code) should use these corrected values:
+
+- Small-divisor sieve: S_788 has rational 11-torsion and no 13-torsion, so it
+  belongs in the 11-only list (S_452, S_496, S_711, S_788, S_871). S_862 has
+  rational 13-torsion and no 11-torsion, so it belongs in the 13-only list
+  (S_153, S_171, S_191, S_231, S_396, S_797, S_821, S_862, S_963). S_819 stays
+  in the entry for both divisors.
+- Frobenius trace of a curve over the field of p = 2^521 - 1 elements:
+  `t = p + 1 - order`. The traces in a twist summary table (seeds 60-69) must
+  be recomputed from the group order in the same row, with the sign kept.
+- Hurwitz-Kronecker baselines for the chance that the q-isogeny volcano has
+  height at least 1: for q = 3, 30.56% over all curves (E = 0.3462) and 24.44%
+  for prime-order curves (E = 0.2769); for q = 5, 9.67% over all curves
+  (E = 0.1008) and 6.11% for prime-order curves (E = 0.0637).
+
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
 [leaves]: https://delvingbitcoin.org/t/separate-leaf-types-for-ecc-and-pqc-scripts/3288
 [bip360]: https://github.com/bitcoin/bips/blob/master/bip-0360.mediawiki
