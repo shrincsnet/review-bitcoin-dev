@@ -473,6 +473,32 @@ static RPCMethod decoderawtransaction()
     };
 }
 
+// Returns true if the script is a single non-ECDSA public key push (as used by
+// P2MR leaf scripts) followed by OP_CHECKSIG or OP_CHECKSIGVERIFY. Such keys
+// can never satisfy legacy or SegWit v0 signature checks, so wrapping the
+// script in P2SH or P2WSH would produce an unspendable address.
+static bool IsP2MRKeyLeafScript(const CScript& script)
+{
+    CScript::const_iterator it{script.begin()};
+    opcodetype op;
+    std::vector<unsigned char> data;
+    if (!script.GetOp(it, op, data)) return false;
+    if (op > OP_PUSHDATA4) return false;
+    switch (data.size()) {
+    case 49:
+    case 66:
+    case 98:
+    case 115:
+    case 147:
+        break;
+    default:
+        return false;
+    }
+    if (!script.GetOp(it, op)) return false;
+    if (op != OP_CHECKSIG && op != OP_CHECKSIGVERIFY) return false;
+    return it == script.end();
+}
+
 static RPCMethod decodescript()
 {
     return RPCMethod{
@@ -540,6 +566,9 @@ static RPCMethod decodescript()
             // Should not be wrapped
             return false;
         } // no default case, so the compiler can warn about missing cases
+        if (IsP2MRKeyLeafScript(script)) {
+            return false;
+        }
         if (!script.HasValidOps() || script.IsUnspendable()) {
             return false;
         }
