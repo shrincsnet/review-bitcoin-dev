@@ -181,6 +181,36 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+### Security notes on the P-521 curve
+
+These figures are informational: none of them changes the consensus rules.
+
+- **Twist order.** The order of the quadratic twist, `2^522 - n`, is
+  `5 * 7 * 69697531 * 635884237 * P461`, where `P461` is a 461-bit probable
+  prime. The 29-bit factor `635884237` is found by Pollard rho like the 27-bit
+  one, so no elliptic-curve method or number-field sieve is needed to complete
+  the factorization. The product of the four small primes is
+  `1,551,184,646,225,159,645`. A check in Python:
+  `5 * 7 * 69697531 * 635884237 == 1551184646225159645`.
+- **Twist Pollard rho.** The largest prime factor has 461 bits, so Pollard rho
+  on the twist costs about `2^230.29` operations (not ~257 bits).
+- **X-only leakage.** An x-only oracle cannot tell a scalar from its negation.
+  One query in the group of order `1,551,184,646,225,159,645` leaks about 59.43
+  bits; four separate prime-order queries leak about 56.77 bits, since four
+  independent signs are lost. `LiftX` accepts only points on the curve with
+  `+b`; it rejects x values whose right-hand side is not a square, though a raw
+  x value can be valid on both the curve and its twist.
+- **KeyAgg (not in consensus).** If the second key's coefficient is 1 and the
+  first is an unreduced 512-bit hash, aggregate keys collide inside a
+  `2^512`-wide scalar interval, so an adversary who chooses both keys finds a
+  collision at about `2^256` work. The fixed-target cost stays at about
+  `2^512`, and Wagner's generalized birthday attack does not apply.
+- **Trial counts for curve generation.** The expected number of random-`b`
+  trials with two roots tested (`b` and `-b`) is `L * ln 2` for a field prime
+  `p = 3 (mod 4)`. P-224 has `p = 1 (mod 4)`, so `(x, y) -> (-x, i*y)` maps
+  `y^2 = x^3 - 3x + b` to the curve with `-b`, giving the same group order and no
+  second trial: the expectation is `2 * 224 * ln 2`, about 310.5.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
