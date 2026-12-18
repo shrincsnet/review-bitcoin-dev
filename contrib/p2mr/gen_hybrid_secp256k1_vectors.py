@@ -10,6 +10,9 @@ The key types (see doc/p2mr-pqc.md):
 
 Everything is deterministic: running this again writes the same file.
 
+This needs Python 3.11 or later: the SHRINCS reference code it imports calls
+int.to_bytes() without a byte order, which older versions reject with a TypeError.
+
     contrib/p2mr/gen_hybrid_secp256k1_vectors.py > src/test/data/p2mr_hybrid_secp256k1_vectors.json
 
 The p2mr_tests unit test checks every vector against the consensus code: the
