@@ -159,6 +159,23 @@ is its type:
   valid for a 98-byte one and the other way around.
 - Stack elements are at most 520 bytes.
 
+**Key length is classified by the script layer, not by the P-521 verifier.** The
+check for a 66-byte key in the P-521 code is only the entry point of that
+verifier. A key reaches it only after the script layer has classified it. A
+67-byte SEC1 compressed key (`0x02 || x` or `0x03 || x`) is therefore never an
+argument to the verifier:
+
+- In the ECC leaf version, 67 bytes is neither 66 nor 98, so the key is an unknown
+  public key type. A check with a non-empty signature succeeds (and is
+  non-standard).
+- In the PQC leaf version, `0x02 || x` is an unknown public key type (`0x02` is
+  not a defined type), so a check with a non-empty signature succeeds (and is
+  non-standard). `0x03 || x` has the defined type `0x03` with a size other than
+  115 bytes, so it fails the script, with or without a signature.
+
+Outputs must not use SEC1-encoded keys: they are not P-521 keys in either leaf
+version, and a script that pushes one is spendable by anyone in the cases above.
+
 This leaf version has no post-quantum key, and the PQC leaf version has no key
 that P-521 (or P-521 and secp256k1) alone signs for. A script is therefore in one world or the other, and
 disabling the ECC leaf version disables every ECC-only spending path at once.

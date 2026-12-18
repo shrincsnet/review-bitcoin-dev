@@ -453,11 +453,17 @@ Element TaggedChallenge(Bytes r, Bytes pubkey, Bytes message)
 
 bool IsValidPubKey(Bytes pubkey)
 {
+    // The size check is the entry point of this verifier, not a consensus gate for
+    // other key lengths: the P2MR script layer classifies a key by its size and type
+    // before it can get here, so a 67-byte SEC1 compressed key is never passed in.
     return pubkey.size() == PUBKEY_SIZE && LiftX(pubkey).has_value();
 }
 
 bool VerifySchnorr(Bytes message, Bytes sig, Bytes pubkey)
 {
+    // These size checks guard the verifier's own inputs. They do not decide what a
+    // P2MR script does with other key lengths: a 67-byte SEC1 key is classified as an
+    // unknown or wrong-size public key by the script layer and never reaches here.
     if (pubkey.size() != PUBKEY_SIZE || sig.size() != SIGNATURE_SIZE) return false;
     const auto P{LiftX(pubkey)};
     if (!P) return false;
