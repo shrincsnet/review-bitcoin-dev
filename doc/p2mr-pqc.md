@@ -314,6 +314,15 @@ not offered.
   rule does not account for the difference.
 - Without `unsigned __int128` (32-bit targets, MSVC) the P-521 code falls back
   to a portable 128-bit type and is slower still.
+- **Quantum attack estimates for P-521 need care.** The fast-block tile count of
+  Litinski is 2n+sqrt(8n)+1 (the +1 is outside the square root). The order of
+  P-521 is a published integer, so the known-order general discrete logarithm
+  applies: with a tradeoff factor s it takes about m + ceil(m/s) + pad group
+  additions, which is 652 + pad for m = 521 and s = 4. The figure
+  m + 2*ceil(m/s) (783 at s = 4) is the unknown-order case. When comparing P-521
+  with secp256k1 at the published Toffoli counts (2^43.02 and 2^38.98 per run),
+  the ratio is 16.45x per run, or 23.93x when each curve is weighted by its
+  average number of runs (32 and 22). None of this is used by the node.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
