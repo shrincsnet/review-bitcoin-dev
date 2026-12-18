@@ -472,7 +472,8 @@ bool VerifySchnorr(Bytes message, Bytes sig, Bytes pubkey)
     static const Affine G{FeFromConstant(CURVE_GX), FeFromConstant(CURVE_GY)};
     const Affine neg_p{P->x, Negate(P->y)};
     const auto g_minus_p{ToAffine(AddAffine(FromAffine(G), neg_p))};
-    Jacobian acc;
+    // Value-initialize so that copying the point at infinity never reads indeterminate limbs.
+    Jacobian acc{};
     for (unsigned i = BITS; i-- > 0;) {
         acc = Double(acc);
         const bool s_bit{GetBit(s_bytes, i)};
