@@ -94,6 +94,10 @@ constexpr Element ParseHex(std::string_view hex)
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
+//
+// Note: 2^521 is 2 mod 3, so p = 2^521 - 1 is 1 mod 3. Curves y^2 = x^3 + b over
+// this field are therefore ordinary, not supersingular. For any square b, the point
+// (0, sqrt(b)) has order 3, so the group order is not p + 1.
 constexpr Element CURVE_B{ParseHex(
     "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef1"
     "09e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b50"
