@@ -316,6 +316,10 @@ not offered.
   to a portable 128-bit type and is slower still.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
+- **Generic attack costs on P-521.** These are documentation notes; no node code depends on them.
+  - *Many targets.* A formula of the form `sqrt(pi*n/(2*s*M))` for `M` keys is the amortized per-key cost of solving all of them in one batch, or the wall-clock time with `M` parallel workers. It is not the work to solve the first of `M` keys. A collision between walks on two target keys relates two unknown scalars and solves neither, so the first-of-`M` work stays at the single-target Pollard rho cost, `sqrt(pi*n/4)`, about 260.325748 bits for P-521, even at `M = 2^40`, until a direct enumeration of targets is possible.
+  - *Lattice attacks on partial nonce leakage.* The short-discrete-logarithm lattice does not apply to full-width 521-bit keys: its no-wrap condition fails because `n` is below `2^521`. Use the general-discrete-logarithm lattice, which adds first-row residue terms, and sample or bound the Fejér-kernel offsets rather than assuming each run lands at the nearest peak. With that treatment the reported median `log2(V/det)` is about +60 at 48 bits and 54 runs, so no claim of a likely lattice success (such as a 12 percent figure) is made.
+  - *SHAKE256.* Generic preimage resistance is `min(output length, 256)` bits, not `min(output length, capacity)`: for outputs up to the 1088-bit rate, a 4-block meet-in-the-middle across the 512-bit capacity costs about 2^257 permutation calls. For 512-bit and 1024-bit outputs that is about 2^256. Both the collision and the preimage bound therefore sit about 4.3 bits below P-521 Pollard rho. The consensus code uses SHA-512, not SHAKE256.
 - The fuzz targets and benchmarks do not cover the new code.
 
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
