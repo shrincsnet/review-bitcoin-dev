@@ -44,6 +44,38 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
     BOOST_CHECK_GE(valid, 30U);
 }
 
+BOOST_AUTO_TEST_CASE(schnorr_r_decoding)
+{
+    const UniValue vectors{read_json(json_tests::p521_schnorr_vectors)};
+    const UniValue& vec{vectors.getValues().at(0)};
+    BOOST_REQUIRE(vec["valid"].get_bool());
+    const auto pubkey{ParseHex(vec["pubkey"].get_str())};
+    const auto msg{ParseHex(vec["msg"].get_str())};
+    const auto sig{ParseHex(vec["sig"].get_str())};
+    BOOST_REQUIRE(p521::VerifySchnorr(msg, sig, pubkey));
+
+    // Flipping any single bit of r, including the bits above 520, invalidates the signature.
+    for (unsigned bit = 0; bit < 8 * p521::ELEMENT_SIZE; ++bit) {
+        auto bad{sig};
+        bad[p521::ELEMENT_SIZE - 1 - bit / 8] ^= 1 << (bit % 8);
+        BOOST_CHECK_MESSAGE(!p521::VerifySchnorr(msg, bad, pubkey), "r bit " << bit);
+    }
+
+    // Values of r at and around the field prime p = 2^521 - 1 are rejected.
+    std::vector<unsigned char> r(p521::ELEMENT_SIZE, 0xff);
+    r[0] = 0x01;
+    auto with_r = [&](const std::vector<unsigned char>& value) {
+        auto bad{sig};
+        std::copy(value.begin(), value.end(), bad.begin());
+        return p521::VerifySchnorr(msg, bad, pubkey);
+    };
+    BOOST_CHECK(!with_r(r)); // r = p
+    r.back() = 0xfe;
+    BOOST_CHECK(!with_r(r)); // r = p - 1
+    r[0] = 0x02;
+    BOOST_CHECK(!with_r(r)); // r >= 2^522
+}
+
 BOOST_AUTO_TEST_CASE(pubkey_validity)
 {
     std::vector<unsigned char> pubkey(p521::PUBKEY_SIZE, 0);

@@ -464,7 +464,8 @@ bool VerifySchnorr(Bytes message, Bytes sig, Bytes pubkey)
     const Bytes r_bytes{sig.first(ELEMENT_SIZE)};
     const Bytes s_bytes{sig.subspan(ELEMENT_SIZE)};
     // Fail if r >= p or s >= n.
-    if (!FeFromBytes(r_bytes)) return false;
+    const auto r_fe{FeFromBytes(r_bytes)};
+    if (!r_fe) return false;
     if (!std::ranges::lexicographical_compare(s_bytes, CURVE_N)) return false;
     const Element e{TaggedChallenge(r_bytes, pubkey, message)};
 
@@ -490,7 +491,9 @@ bool VerifySchnorr(Bytes message, Bytes sig, Bytes pubkey)
     const auto R{ToAffine(acc)};
     if (!R) return false;
     if (IsOdd(R->y)) return false;
-    return std::ranges::equal(FeToBytes(R->x), r_bytes);
+    // Compare against the decoded r, so that its value bits are exercised. For r below p
+    // the serialization is identical to the raw bytes.
+    return std::ranges::equal(FeToBytes(R->x), FeToBytes(*r_fe));
 }
 
 } // namespace p521
