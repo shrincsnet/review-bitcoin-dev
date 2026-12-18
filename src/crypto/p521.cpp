@@ -393,7 +393,11 @@ Jacobian AddAffine(const Jacobian& a, const Affine& b)
     const Fe h{Sub(u2, a.x)};
     const Fe r{Sub(s2, a.y)};
     if (IsZero(h)) {
-        // Same X coordinate: the points are equal or opposite.
+        // Same X coordinate: the points are equal or opposite. The usual
+        // chord-and-tangent formulas have exceptional cases like this one, so
+        // they are handled explicitly. (A complete addition law for prime-order
+        // short Weierstrass curves exists, by Renes, Costello and Batina, but
+        // it is not used here.)
         if (IsZero(r)) return Double(a);
         return {};
     }
