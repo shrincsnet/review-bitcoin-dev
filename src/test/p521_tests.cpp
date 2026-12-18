@@ -40,6 +40,14 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
         auto other_msg{msg};
         other_msg.push_back(0);
         BOOST_CHECK(!p521::VerifySchnorr(other_msg, sig, pubkey));
+        // A zero byte between r and s makes the signature 133 bytes long. If the length check
+        // were relaxed, the extra byte would read as a leading zero of s and this would verify.
+        BOOST_REQUIRE_EQUAL(sig.size(), p521::SIGNATURE_SIZE);
+        std::vector<unsigned char> padded(sig.begin(), sig.begin() + p521::ELEMENT_SIZE);
+        padded.push_back(0);
+        padded.insert(padded.end(), sig.begin() + p521::ELEMENT_SIZE, sig.end());
+        BOOST_CHECK_EQUAL(padded.size(), p521::SIGNATURE_SIZE + 1);
+        BOOST_CHECK_MESSAGE(!p521::VerifySchnorr(msg, padded, pubkey), vec["comment"].get_str() << ", r || 0x00 || s");
     }
     BOOST_CHECK_GE(valid, 30U);
 }
