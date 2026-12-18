@@ -177,6 +177,13 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+  The ranges are `0 <= r < p` and `0 <= s < n`. Unlike ECDSA, `s = 0` is allowed, and
+  so is `r = 0`: `x = 0` is on P-521, so it is the X coordinate of a point of prime
+  order with an even Y coordinate. `r` is a field element and not a scalar, so any `r`
+  in `[n, p)` is valid too. The challenge `e = 0` is also allowed. The shared test
+  vectors have no signature with `r` in `[n, p)`: signing one takes about 2^262
+  attempts. `src/test/p521_tests.cpp` tests these bounds directly instead.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
