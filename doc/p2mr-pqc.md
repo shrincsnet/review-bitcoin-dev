@@ -181,6 +181,40 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+### Notes on where the NIST curve seeds come from
+
+These notes are background only; nothing in the consensus rules depends on them.
+The figures were checked independently and are recorded here so that earlier,
+looser statements are not repeated.
+
+- **No shared random stream.** P-256, P-384 and P-521 do not come from one
+  un-reseeded `srand48` stream. Each has its own start time and block index:
+  P-521 at `srand48(871002724)`, block 1135; P-256 at `srand48(871696354)`,
+  block 1841; P-384 at `srand48(872952608)`, block 2687. Blocks 1934 and 2703 of
+  the P-521 stream do not match P-256 or P-384.
+- **Cross-week collisions.** Every `srand48(t)` seed fixes the low 16 bits of the
+  generator state to `0x330E`, and those bits repeat with period 65,536. Two
+  start times in different weeks can therefore reach the same state, but only at
+  a step distance of exactly 65,536, which a 2,000-step sample of 50 seeds cannot
+  see. Exhaustive enumeration over the two one-week windows
+  (873072000 to 873676799 and 873676800 to 874281599) finds 170 colliding pairs
+  within 100,000 steps: 87 forward and 83 backward. The minimum distance is
+  65,536.
+- **Two in-window start times for the 256-bit seed.** Besides the block 1841 start
+  above, the same seed also appears at 902943802 (1998-08-12 17:43:22 UTC, block
+  132913, which is 1841 + 8 * 16384). That is after both the 384-bit and the
+  224-bit starts. The order of the five curves is therefore unique only if the
+  block number is capped; both orders exist without a cap.
+- **Bit 520 of the seed hash.** Before the 520-bit mask, bit 520 of `c` is bit 40
+  of `H_0 = SHA-1(S)`. It is 0 for the seed `0x55..55` and 1 for `0xAA..AA`.
+  After masking it is 0 for every seed, so that check proves nothing. The Euler
+  results stand: `0x55..55` is a quadratic residue and `0xAA..AA` is not.
+- **Choosing `b` or `p - b`.** Replacing `b` with `p - b` gives the twist curve,
+  because `-1` is a non-residue for this prime. It keeps all 584 Euler-valid
+  candidates. Halving the pool is a different operation (keeping only seeds whose
+  root lies in one half) and has its own waiting time. First-hit seeds should be
+  reported per convention, separately from that filter.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
