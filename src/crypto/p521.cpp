@@ -416,7 +416,16 @@ std::optional<Affine> ToAffine(const Jacobian& a)
     return Affine{Mul(a.x, zinv2), Mul(a.y, Mul(zinv, zinv2))};
 }
 
-/** The point with X coordinate x and even Y coordinate, if x is on the curve. */
+/**
+ * The point with X coordinate x and even Y coordinate, if x is on the curve.
+ *
+ * An x is rejected exactly when x^3 - 3x + b is a non-residue, which covers the
+ * points of the same-x twist. This does not reject every twist input: an x that
+ * is also a valid coordinate on the isomorphic twist y^2 = x^3 - 3x - b is
+ * accepted when x^3 - 3x + b is a residue, and is lifted onto this curve.
+ * Also, x-only keys do not distinguish P from -P, so an x-only oracle cannot
+ * tell k*P from (-k)*P.
+ */
 std::optional<Affine> LiftX(Bytes x_bytes)
 {
     const auto x{FeFromBytes(x_bytes)};
