@@ -181,6 +181,17 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+## Analysis notes on P-521
+
+These notes record corrected figures for estimates of attacks on the 521-bit prime-order group. They are verification notes only and do not change any rule above.
+
+- **Lattice ball counts.** With the published group order and the usual centered (m+2)-dimensional embedding, the expected number of extra points `(||v||/GH)^(m+2)` for m = 53, 54, 55, 56, 57 is about 2^61, 2^53, 2^44, 2^35 and 2^26. None of them meets 2^-20. The first m that does is 63.
+- **Uncentered versus centered keys.** For an uncentered `d` in `{0..n-1}`, the Euclidean norm uses `E[d^2] ~ n^2/3`, not the variance `n^2/12`. Centering therefore doubles the optimal weight `W_opt`, and improves `||v||/GH` by a factor `2^(-1/(m+2))`.
+- **Ekera (2019) qubit counts.** The group order is known, so the register size is `521 + pad + ceil(521/s)`, not the unknown-order `521 + 2*ceil(521/s)`. At zero padding this gives 1,042, 782, 695, 652, 587, 554, 538 and 530 for s = 1, 2, 3, 4, 8, 16, 32 and 64. A count below 1,042 starts at s = 2.
+- **The 488-bit cofactor of n+1.** It is the product of three already published primes of 75, 145 and 270 bits (`C_488 = q75 * q145 * q270`). The Cheon cost is 2^138.6 for a hypothetical 244-bit half, and 2^174.6 at the minimum over the published divisors.
+- **Cheon in a single group.** The obstruction to merging the two small divisors (one from n-1, one from n+1) is unchanged. 2^250.70 is the cost at the 19-bit divisor of n-1, not a floor for the group. The same formula at the known 131-bit product of that divisor with two further factors of n-1 gives 2^195.26.
+- **Dickman density ratio.** `rho(2.61) = 0.1062498691` and `rho(5.22) = 0.0001916843`, so the ratio is about 553.30 (9.1119 bits).
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
