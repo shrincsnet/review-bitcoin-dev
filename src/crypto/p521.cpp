@@ -416,7 +416,14 @@ std::optional<Affine> ToAffine(const Jacobian& a)
     return Affine{Mul(a.x, zinv2), Mul(a.y, Mul(zinv, zinv2))};
 }
 
-/** The point with X coordinate x and even Y coordinate, if x is on the curve. */
+/**
+ * The point with X coordinate x and even Y coordinate, if x is on the curve.
+ *
+ * Only points of the curve y^2 = x^3 - 3x + b are ever returned. Some x
+ * (such as 4) are valid X coordinates on both that curve and its quadratic
+ * twist y^2 = x^3 - 3x - b; those are accepted here, but as main-curve
+ * points, so the twist group is never reachable through this function.
+ */
 std::optional<Affine> LiftX(Bytes x_bytes)
 {
     const auto x{FeFromBytes(x_bytes)};
