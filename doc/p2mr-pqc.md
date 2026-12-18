@@ -181,6 +181,15 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+A note on the p-adic (Smart-style) attack: the curve has prime order `n` and
+cofactor 1, and `n` is not `p`. Reduction modulo `p` is a group homomorphism, so
+`[n]` of any p-adic lift of a point reduces to the identity and lies in the
+kernel of reduction, `E_1(Q_p)`. `[p]` of a lift reduces to `[t - 1]P` (`t` is
+the trace of Frobenius), which is not the identity unless `t = 1`. The attack
+fails here because `gcd(n, p) = 1`: changing the lift changes the formal
+logarithm by an arbitrary multiple of `n`, so the result is not well defined
+modulo `p^2`.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
