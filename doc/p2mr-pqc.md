@@ -176,6 +176,9 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   `e = int(hash_"P521Schnorr/challenge"(bytes(r) || bytes(P) || m))`. No
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
+- `s = 0` is below `n`, so it passes the range check. The rebuild then gives
+  `R = -e*P`, which is the point at infinity only if `e = 0`. There is no separate
+  nonzero check on `s`: the infinity check is what rejects that case.
 
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
@@ -303,6 +306,24 @@ not offered.
   the reference implementation of the SHRINCS draft and against an independent
   Python implementation of P-521. SHRINCS itself is a draft with no finished
   security proof.
+- **What the P-521 notes do and do not show.** Three statements that are easy to
+  get wrong:
+  - *Reduction bias.* Reducing a 1024-bit hash modulo `p = 2^521 - 1` is at distance
+    `2^-521 * (1 - 2^503/p)` from uniform on `[0, p-1]`. Against uniform on the
+    nonzero values `[1, p-1]`, the distance is `2^-520 * (p - 2^503)/(p - 1)`; if
+    zero is conditioned out, it is `(r-1)(p-r)/((N-q-1)(p-1))`, with `N = 2^1024`,
+    `q = floor(N/p)` and `r = N mod p`.
+  - *Restricting a curve constant to bit 520 = 0.* The `j`-invariant of
+    `y^2 = x^3 - 3x + b` with `b^2 * c = -27` is `j(c) = 6912*c/(4c+27)`. This is a
+    bijection onto the field minus `{0, 1728}`, so `c < 2^520` leaves out half of all
+    `j`-invariants. The total variation distance is above 1/2, not `2^-520`; a
+    pointwise difference of about `2^-521` is not distribution-level bias, and
+    sampling an uncorrelated subset is a different question.
+  - *Plantability.* The 37.56-bit search budget rules out only the classes whose
+    inverse density is above 37.56 bits, such as a roughly 256-bit complex
+    multiplication weakness. A smooth-twist class at the density of `2^7.9` is inside
+    the budget. Requiring an even-Y lift of the named constant is a check the
+    verifier makes. It is not a bound on how the constant was generated.
 - **No signing in the node.** The wallet, descriptors, PSBT and `signrawtransaction`
   know nothing of P2MR. The wallet can pay to a P2MR address and nothing else.
   The only signers are the test-only ones in `test/functional/test_framework`.
