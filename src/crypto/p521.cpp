@@ -202,6 +202,9 @@ Fe Reduce(uint128_t c0, uint128_t c1, uint128_t c2, uint128_t c3, uint128_t c4, 
     r.v[7] = static_cast<uint64_t>(c7) & LIMB_MASK;
     r.v[8] = static_cast<uint64_t>(c8) & LIMB_MASK;
     // The carry out of the top limb is below 2^68. It wraps around with a factor 2.
+    // This is a single fold, not a full reduction: the result can still be at or above p,
+    // so only Normalize() gives a unique representation. All columns are sums of products
+    // of unsigned limbs, so none is negative and no bias term is needed for any input.
     const uint128_t top{c8 >> LIMB_BITS};
     const uint128_t carry{top + top + uint128_t{r.v[0]}};
     r.v[0] = static_cast<uint64_t>(carry) & LIMB_MASK;
