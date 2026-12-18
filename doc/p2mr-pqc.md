@@ -39,7 +39,7 @@ Its address is the bech32m encoding of that program: `bc1z...` on mainnet,
 type `witness_v2_p2mr`.
 
 Leaf and branch hashes are those of BIP 341 (`TapLeaf` and `TapBranch` tagged
-hashes). There is no internal key and no tweak.
+hashes). There is no internal key and no tweak, so no tweak is ever applied to a P-521 key.
 
 ## Spending
 
@@ -170,6 +170,13 @@ BIP 340 with these changes. `p` is the field size `2^521 - 1`, `n` the order of
 the curve, `G` its generator, and numbers are 66 bytes, big-endian.
 
 - A public key is the X coordinate of a point with an even Y coordinate.
+- Signing and verification use one fixed curve point, the base point `G`. The
+  only other fixed P-521 point in this branch is the Tripwire key (see
+  [The Tripwire](#the-tripwire)), which no signature checks use as a parameter.
+- The node has no key aggregation or tweaking code. For anyone building a BIP 327
+  style scheme on top of these keys: with `is_xonly` true, applying a tweak
+  negates an aggregate key `Q` that has an odd Y coordinate and updates the
+  accumulated tweak sign; with `is_xonly` false it does neither.
 - Tagged hashes use SHA-512: `hash_tag(x) = SHA512(SHA512(tag) || SHA512(tag) || x)`.
 - To verify a signature `(r, s)` of `m` under the key `P`: fail if `r >= p`,
   `s >= n` or `P` is not on the curve. Let
@@ -190,6 +197,11 @@ that is the X coordinate of a point on the curve (`i = 0`):
 
     0000bfe86a12f143db5220fa5bd86835014a0e76e7cfa755febe50605ecd89c1b2
     5cec53c71b436fe869b5f23ef380e0b85791fde78ff190f76f9341a05414474ad8
+
+`K` is a second fixed P-521 point, besides the base point `G` that ECDH and
+Schnorr use. It is derived publicly from a hash and is bound by the output
+script of the Tripwire. Nobody knows a secret scalar for it: reaching one would
+mean finding its discrete logarithm.
 
 `getp2mrtripwireinfo` returns its script and address. Anyone can pay to it.
 
