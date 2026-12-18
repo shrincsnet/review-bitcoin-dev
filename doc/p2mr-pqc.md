@@ -177,6 +177,23 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+The group order has known factors of `n - 1` and `n + 1`, which is what Cheon's
+attack on the discrete logarithm needs. This only matters if a signer reveals
+auxiliary multiples of the generator, and Schnorr verification here exposes no
+such input, so the attack does not apply. For the record, in the generic model:
+
+- `n - 1 = 2^3 * 7 * 11 * 1283 * 1458105463 * 1647781915921980690468599 * P391`,
+  with `P391` a 391-bit prime. The divisor
+  `1283 * 1458105463 * 1647781915921980690468599` of `n - 1` is 121.21 bits.
+  The table size is `min(sqrt(n/d), sqrt(d))`: `d = 2^121` needs a table of
+  about 2^60.5, and `d = 2^260` about 2^130.0, so a smaller running time costs a
+  larger table.
+- For `n + 1`, the divisor `d = 450` alone would give a cost near 2^256.09, but
+  the prime 22,193,543 also divides `(n + 1) / 450`. With `d = 9,987,094,350`
+  (33.22 bits) the cost `sqrt((n + 1) / d) + d` is about 2^243.89.
+- The factorization of `n + 1` is complete. Over all 288 of its divisors, the
+  exact minimum of that cost is about 2^134.7524.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
