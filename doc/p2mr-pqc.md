@@ -177,6 +177,28 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+#### Notes on the seed of the curve constant b
+
+The constant `b` of secp521r1 is derived from a fixed 160-bit seed (FIPS 186-2
+Appendix 6.4, SP 800-186 Appendix C.3.1). Statements about searching for a seed
+that produces a chosen `b` have to use that finite domain:
+
+- There are at most 2^160 seeds, so trying every one costs at most 2^162 SHA-1
+  calls. Figures such as 2^520 (preimage) or 2^260 (collision) are reciprocals of
+  random-oracle output probabilities, not search costs: they exceed the whole
+  input domain.
+- What a random oracle would give is an existence expectation: 2^-360 seeds per
+  chosen target `b`, and 2^-201 colliding seed pairs.
+- For a 48-bit `drand48` generator emitting a block of L bytes, the union bound
+  2^48 * L / 2^160 applies to an independent, uniformly random 160-bit target.
+  For a fixed target that is known to lie on the generator's output stream, the
+  exact fraction of 48-bit states that emit it is L / 2^48, which is 2^-37 for
+  L = 2^11 (the generator step is a bijection on 48-bit states).
+- `srand48(t)` sets the 48-bit state to `(t << 16) | 0x330E`, not to `t`. The
+  multiplier, addend and modulus are unchanged. For t = 871002724 the first
+  successor state is 23656402014465, and the published seed appears after 22700
+  high-order 8-bit outputs.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
