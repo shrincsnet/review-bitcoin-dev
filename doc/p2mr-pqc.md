@@ -179,7 +179,10 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
 
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
-of hash output so that its bias modulo the 521-bit order is negligible.
+of hash output so that its bias modulo the 521-bit order is negligible. The order
+`n` lies between `2^512` and `2^521`, so a nonce drawn from only 512 bits would be
+zero with probability `2^-512`, about 512 times `1/n`. The verifier does not
+depend on an inverse nonce: it computes the point `R = s*G - e*P`.
 
 ## The Tripwire
 
