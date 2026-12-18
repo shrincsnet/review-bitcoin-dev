@@ -314,6 +314,21 @@ not offered.
   rule does not account for the difference.
 - Without `unsigned __int128` (32-bit targets, MSVC) the P-521 code falls back
   to a portable 128-bit type and is slower still.
+- **Quantum resource figures are estimates from the literature, not part of the
+  consensus rules, and they are narrower than they may look.** The 2.00x to 2.035x
+  ratio of minimal Shor qubit counts for P-521 against secp256k1 holds only for
+  the linear qubit formulas in the published tables. The residue-number-system
+  circuit needs 1,895 qubits at P-521 against 1,193 at 256 bits, a ratio of
+  1.588, because fixed overhead weighs less at the larger size. The counts of
+  2,082 (garbage) and 4,164 (clean) Toffoli gates for a Cuccaro end-around-carry
+  addition apply to a quantum or runtime-loaded addend. For a classical constant
+  `c` the count depends on `c`: 0 for `c = 0`; for `c = 1` and inputs below `p`,
+  1,040 (1,038 modulo 2^521 with a clean ancilla) or 3,116 clean and canonical;
+  and 1,040 for `c = 2^520`, as trailing zeros of `c` skip gates. In the 16n^2
+  finalization loop, the rotation saving is at least 24.9043% of 4,343,056
+  Toffolis under the 4n+2 count (12.3803% under the 2n count), not under 1%.
+  The separate 1,042-gate `p - r` NOT step is 0.0240%, and the swap share stays
+  at 25%.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
