@@ -144,7 +144,12 @@ void Carry(Fe& a)
         a.v[i] &= LIMB_MASK;
     }
     a.v[LIMBS - 1] += carry;
-    // 2^521 = 1 (mod p)
+    // 2^521 = 1 (mod p), so the carry out of the top limb is added back into
+    // limb 0. When costing this end-around step as a reversible circuit, note
+    // that it is an increment by that carry: a prefix-AND incrementer needs
+    // n - 1 clean ancillas (2,085 qubits for three 521-bit registers in total),
+    // while the 1,565-qubit point only holds with a zero-ancilla ripple
+    // incrementer that also clears the leftover carry between the adds.
     carry = a.v[LIMBS - 1] >> TOP_BITS;
     a.v[LIMBS - 1] &= TOP_MASK;
     a.v[0] += carry;
