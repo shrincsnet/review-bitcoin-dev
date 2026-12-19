@@ -91,6 +91,11 @@ constexpr Element ParseHex(std::string_view hex)
     return out;
 }
 
+// Note for anyone recounting or re-deriving the generator seeds: the standard
+// expansion of a seed keeps the rightmost 40 bits of the first SHA-1 block (a
+// 40-bit head), followed by three full 160-bit blocks. The derived constant
+// therefore has at most 520 bits, and bit 520 is discarded, not kept.
+//
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
 // of prime order n and cofactor 1.
