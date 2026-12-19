@@ -181,6 +181,26 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+### Notes on the twist of P-521
+
+These notes concern the quadratic twist of P-521, which matters for invalid-curve
+style attacks on x-only keys. They are background, not consensus rules.
+
+- The twist order has the small factors `5`, `7`, `69697531` and `635884237`.
+  Their product is `1,551,184,646,225,159,645` (about 60.4 bits). Check it with
+  `python3 -c "print(5*7*69697531*635884237)"`. Multiplying these factors by the
+  remaining prime must give back the twist order exactly.
+- What remains after dividing the twist order by that product is a 461-bit
+  probable prime (a 139-digit number), not a composite.
+- After removing only `5`, `7` and `69697531`, the 490-bit leftover is therefore
+  `635884237` times that 461-bit prime. It is already factored, so it needs
+  neither ECM nor GNFS.
+- The work of a generic discrete-log attack is set by the largest prime factor of
+  the group order, not by the bit length of a composite residual: a 450-bit
+  residual can be the square of a 225-bit prime and offer only about 2^112.5
+  work. A security bound should only be stated once the largest prime factor is
+  established. For this twist that factor is the 461-bit prime above.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
