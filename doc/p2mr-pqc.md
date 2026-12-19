@@ -318,6 +318,35 @@ not offered.
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
 
+### Generic attack cost on P-521
+
+For a group of prime order `n`, Pollard rho with the negation map costs about
+`sqrt(pi * n / 4)` group operations; `log2(sqrt(pi / 4)) = -0.1743`.
+
+- **P-521:** `n` is just below `2^521`, so the cost is about `2^260.33`.
+- **Brainpool P512r1:** the RFC 5639 order has `log2(n) = 511.4167`, not 512, so
+  the cost is about `2^255.53`. P-521 is therefore ahead by 4.79 bits (a factor
+  of 27.70), not by 4.5 bits (22.6) and not by the 20.05 that comes from
+  comparing against a rounded `2^256`.
+- **Decaf448:** the group order `l` is about `2^446`, so `sqrt(pi * l / 4)` is
+  about `2^222.83`.
+- **Negation map:** with many targets `M`, plain rho costs `sqrt(pi * n / (2M))` and
+  rho on the quotient by negation costs `sqrt(pi * (n + 1) / (4M))`. The ratio is
+  `sqrt(2n / (n + 1)) = sqrt(2) * sqrt(n / (n + 1))`, which is `sqrt(2)` minus a
+  tiny amount (about `2^-522` relative). The saving is 0.5 bits minus a tiny
+  correction, never more than 0.5 bits.
+- **Many targets:** attacking `Q` public keys at once lowers the cost. Recovering
+  one of `Q` keys by rho takes about `0.5 * log2(Q)` bits less; finding a
+  preimage of one of `Q` hash outputs takes about `log2(Q)` bits less. Log terms
+  are subtracted, never added. Attacking a single key is unchanged.
+- **Sharing a nonce between schemes:** if one nonce `k` signs both an ECDSA
+  signature `s_E = k^-1 * (z + r * d)` and a P-521 Schnorr signature
+  `s_S = sigma * k + e * d` (all mod `n`, `sigma` being +1 or -1 depending on
+  whether the nonce point had to be negated), the secret key follows from the two
+  linear equations in `O(1)` operations:
+  `d = (s_S * s_E - sigma * z) * (sigma * r + e * s_E)^-1 mod n`. It does not take
+  `2^256` work. Never reuse a nonce across schemes.
+
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
 [leaves]: https://delvingbitcoin.org/t/separate-leaf-types-for-ecc-and-pqc-scripts/3288
 [bip360]: https://github.com/bitcoin/bips/blob/master/bip-0360.mediawiki
