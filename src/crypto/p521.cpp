@@ -134,7 +134,14 @@ struct Fe {
 constexpr Fe FE_ZERO{};
 constexpr Fe FE_ONE{{1}};
 
-/** Propagate carries once. The output limbs are below 2^58 + 2^8. */
+/**
+ * Propagate carries once. The output limbs are below 2^58 + 2^8.
+ *
+ * This is ordinary limb-by-limb carry propagation on a classical machine, with the
+ * carry out of the top limb folded into limb 0 (2^521 = 1 mod p). It is not the
+ * wrap-around carry-lookahead adder circuit modulo 2^n - 1 used in quantum
+ * resource estimates, and no gate counts of such a circuit apply to it.
+ */
 void Carry(Fe& a)
 {
     uint64_t carry{0};
