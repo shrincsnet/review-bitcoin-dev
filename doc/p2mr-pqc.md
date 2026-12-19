@@ -297,6 +297,29 @@ not define type `0x02`, which that draft's companion document gives to BIP 340
 over secp256k1: here the types are bitmasks of schemes, and secp256k1 alone is
 not offered.
 
+## Notes on the skipped NIST seed candidates
+
+These notes record what is known about the prime-order candidates that the
+recovered seed streams of P-256 and P-224 skipped. They do not affect the
+consensus rules. The P-521 parameters used here are unchanged.
+
+- **P-256, candidate 876.** Its field is not ambiguous and its group order is
+  known (a 256-bit prime). The twist order factors as
+  `3 * 11 * 37 * 8081 * C233`, and `C233 = 5,912,232,803 * P201` is a product of
+  two primes, both above 10^9. Leaving out the factors 2 and 3, the CRT modulus
+  is `M_crt = 11 * 37 * 8081 = 3,288,967`, which leaks 21.649 bits for full
+  points and 20.649 bits for x-only outputs.
+- **P-224, candidates k = 777, 1485 and 5736.** Their indices, 224-bit prime
+  orders and traces are known, and all three normalized traces are positive:
+  +0.3757, +0.0154 and +0.3105. The accepted candidate k = 7026 has +0.4558.
+  P-521 has +0.1255, so all of them have the same sign. There is no basis for
+  assuming negative traces.
+- **Discriminant factors.** For `|D| = 4p - t^2`, the factors below one million
+  that earlier notes missed are: `5881` for k = 777 (the remaining cofactor has
+  196 bits), and `1039 * 17183` for k = 5736 (the remaining cofactor has 197
+  bits). The cofactor of k = 1485 has 211 bits, not 215, and no prime was
+  missed for it.
+
 ## Limits
 
 - **Not reviewed.** The SHRINCS and P-521 verifiers are new code, checked against
