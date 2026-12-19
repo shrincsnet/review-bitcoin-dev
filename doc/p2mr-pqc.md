@@ -297,6 +297,26 @@ not define type `0x02`, which that draft's companion document gives to BIP 340
 over secp256k1: here the types are bitmasks of schemes, and secp256k1 alone is
 not offered.
 
+## Notes on alternative curve seeds
+
+The P-521 code here uses the standard curve secp521r1 and none of the seed-derived
+candidate curves that were explored separately. For anyone reading older notes on
+those candidates, the corrected results are:
+
+- **Seed 1013.** The exact orders of both curves are already on record, so there is
+  no bounded "undetermined" verdict. Trial division by every prime below 200,000
+  shows that 10651 and 32029 divide the order of the curve with `+b_1013`, so it
+  is not of prime order. For the curve with `-b_1013`, 3^2, 13 and 131591 divide
+  the order, and no other prime below 200,000 does.
+- **The seventeen-curve window and the seed said to have no deposited order.** An
+  exact order is on record for each curve and for its other sign, and the two
+  orders of a pair add up to twice the field size plus two. The trace is the field
+  size plus one minus the order, so a missing point count is not what blocks
+  these. If a discriminant is still undecided, factoring it is the open part.
+- **Seed 509.** The earlier torsion table and validity claim are retracted. The
+  value `-27/c` has Legendre symbol `-1` modulo `2^521 - 1` at both 40-bit and
+  41-bit head widths, so no curve and no twist exist for this seed.
+
 ## Limits
 
 - **Not reviewed.** The SHRINCS and P-521 verifiers are new code, checked against
