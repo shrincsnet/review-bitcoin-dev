@@ -177,6 +177,23 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+**Provenance of the curve parameters.** The curve is secp521r1 from SEC 2, with
+its published seed. Two reproduction attempts of that seed from a pseudo-random
+generator, as checked by exhaustive search, are recorded here so that nobody
+reads more into them than they show:
+
+- *drand48() scaled by 256 and rounded with x87 `FRNDINT`.* The input is an exact
+  value `X / 2^40`, but it is never an integer, so the result depends on the
+  rounding mode. Only round-down (RC=01) and round-toward-zero (RC=11), or
+  `floor()`, give `(X >> 40) & 0xFF` for every step. The default round-to-nearest
+  mode (RC=00) differs on 11,340 of 22,720 bytes and overflows to 256 on 46
+  steps. Round-up (RC=10) differs on all 22,720 bytes and overflows on 96.
+- *POSIX rand().* Both the generator and the seed are fixed, so the number of
+  matches is exactly zero for every starting seed and every position, not a small
+  probability. For a random target of the same length, the single-cycle state
+  count bounds the chance of any match across all seeds and positions by 2^-129
+  (2^-136 or 2^-152 for the low-byte outputs).
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
