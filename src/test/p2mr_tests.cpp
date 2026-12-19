@@ -38,6 +38,8 @@ namespace {
 /** The script error of a spend under some flags, or nothing if it is valid. */
 std::optional<std::string> ScriptResult(const CTransaction& tx, const CTxOut& prevout, script_verify_flags flags)
 {
+    // The spends under test have a single input, which is the one the previous output belongs to.
+    BOOST_REQUIRE_EQUAL(tx.vin.size(), 1U);
     PrecomputedTransactionData txdata;
     txdata.Init(tx, std::vector<CTxOut>{prevout});
     ScriptError serror;
@@ -51,6 +53,14 @@ std::optional<std::string> OptionalString(const UniValue& value)
 {
     if (value.isNull()) return std::nullopt;
     return value.get_str();
+}
+
+/** Decode a hex field of a fixture row, failing the test (not the process) if it is not valid hex. */
+std::vector<unsigned char> HexField(const UniValue& value, const std::string& what)
+{
+    auto bytes{TryParseHex<unsigned char>(value.get_str())};
+    BOOST_REQUIRE_MESSAGE(bytes.has_value(), "invalid hex in fixture field: " + what);
+    return *bytes;
 }
 
 const script_verify_flags CONSENSUS_FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY | SCRIPT_VERIFY_CHECKSEQUENCEVERIFY | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_NULLDUMMY | SCRIPT_VERIFY_TAPROOT};
@@ -67,8 +77,10 @@ BOOST_AUTO_TEST_CASE(script_vectors)
         CMutableTransaction mtx;
         BOOST_REQUIRE_MESSAGE(DecodeHexTx(mtx, vec["tx"].get_str()), comment);
         const CTransaction tx{mtx};
+        BOOST_REQUIRE_EQUAL_COLLECTIONS(&comment, &comment + 1, &comment, &comment + 1);
+        BOOST_REQUIRE_MESSAGE(tx.vin.size() == 1U, comment);
         CTxOut prevout;
-        SpanReader{ParseHex(vec["prevout"].get_str())} >> prevout;
+        SpanReader{HexField(vec["prevout"], comment)} >> prevout;
         const auto error{OptionalString(vec["error"])};
         const auto standard_error{OptionalString(vec["standard_error"])};
         const bool is_ecc{vec["ecc"].get_bool()};
@@ -111,9 +123,11 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
     UniValue file;
     BOOST_REQUIRE(file.read(json_tests::p2mr_hybrid_secp256k1_vectors) && file.isObject());
     const UniValue& keys{file["keys"]};
-    const auto secp256k1_pubkey{ParseHex(keys["secp256k1_pubkey"].get_str())};
-    const auto p521_pubkey{ParseHex(keys["p521_pubkey"].get_str())};
-    const auto shrincs_pubkey{ParseHex(keys["shrincs_pubkey"].get_str())};
+    const auto secp256k1_pubkey{HexField(keys["secp256k1_pubkey"], "secp256k1_pubkey")};
+    const auto p521_pubkey{HexField(keys["p521_pubkey"], "p521_pubkey")};
+    const auto shrincs_pubkey{HexField(keys["shrincs_pubkey"], "shrincs_pubkey")};
+    BOOST_REQUIRE_EQUAL(secp256k1_pubkey.size(), 32U);
+    BOOST_REQUIRE(p521_pubkey.size() == p521::PUBKEY_SIZE);
     // Public keys go strongest first.
     std::vector<unsigned char> pqc_key{P2MR_PQC_KEY_HYBRID_SECP256K1};
     pqc_key.insert(pqc_key.end(), shrincs_pubkey.begin(), shrincs_pubkey.end());
@@ -133,8 +147,9 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
         CMutableTransaction mtx;
         BOOST_REQUIRE_MESSAGE(DecodeHexTx(mtx, vec["tx"].get_str()), comment);
         const CTransaction tx{mtx};
+        BOOST_REQUIRE_MESSAGE(tx.vin.size() == 1U, comment);
         CTxOut prevout;
-        SpanReader{ParseHex(vec["prevouts"][0].get_str())} >> prevout;
+        SpanReader{HexField(vec["prevouts"][0], comment)} >> prevout;
         const auto error{OptionalString(vec["error"])};
         valid += !error;
 
@@ -156,12 +171,14 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
         // The parts of the witness.
         const auto& stack{tx.vin[0].scriptWitness.stack};
         BOOST_REQUIRE_EQUAL(stack.size(), 3U);
-        const auto pubkey{ParseHex(vec["pubkey"].get_str())};
+        const auto pubkey{HexField(vec["pubkey"], comment)};
         BOOST_CHECK(pubkey == (is_ecc ? ecc_key : pqc_key));
         const CScript leaf_script{CScript{} << pubkey << OP_CHECKSIG};
         BOOST_CHECK_EQUAL(HexStr(leaf_script), vec["leaf_script"].get_str());
         BOOST_CHECK(std::ranges::equal(stack[1], leaf_script));
-        BOOST_CHECK_EQUAL(HexStr(stack[2]), vec["control_block"].get_str());
+        BOOST_REQUIRE_EQUAL(HexStr(stack[2]), vec["control_block"].get_str());
+        // A control block is the leaf version byte followed by whole 32-byte hashes.
+        BOOST_REQUIRE_MESSAGE(!stack[2].empty() && (stack[2].size() - 1) % 32 == 0, comment);
         const uint256 leaf_hash{ComputeTapleafHash(is_ecc ? P2MR_LEAF_ECC : P2MR_LEAF_PQC, leaf_script)};
         BOOST_CHECK_EQUAL(HexStr(leaf_hash), vec["leaf_hash"].get_str());
         BOOST_CHECK_EQUAL(HexStr(ComputeP2MRMerkleRoot(stack[2], leaf_hash)), vec["merkle_root"].get_str());
@@ -170,7 +187,7 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
         // The signature message, with the key_version of the key type.
         const uint8_t hash_type{static_cast<uint8_t>(vec["hash_type"].getInt<int>())};
         const uint8_t key_version{static_cast<uint8_t>(vec["key_version"].getInt<int>())};
-        BOOST_CHECK_EQUAL(key_version, is_ecc ? P2MR_ECC_KEY_VERSION_HYBRID_SECP256K1 : P2MR_PQC_KEY_HYBRID_SECP256K1);
+        BOOST_REQUIRE_EQUAL(key_version, is_ecc ? P2MR_ECC_KEY_VERSION_HYBRID_SECP256K1 : P2MR_PQC_KEY_HYBRID_SECP256K1);
         ScriptExecutionData execdata;
         execdata.m_annex_init = true;
         execdata.m_annex_present = false;
@@ -185,12 +202,16 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
         BOOST_CHECK_EQUAL(HexStr(sighash), vec["sighash"].get_str());
 
         // The signature is the parts, weakest first, then the hash type unless it is SIGHASH_DEFAULT.
-        const auto secp256k1_msg{ParseHex(vec["secp256k1_msg"].get_str())};
-        const auto secp256k1_sig{ParseHex(vec["secp256k1_sig"].get_str())};
-        const auto p521_msg{ParseHex(vec["p521_msg"].get_str())};
-        const auto p521_sig{ParseHex(vec["p521_sig"].get_str())};
-        const auto shrincs_msg{is_ecc ? std::vector<unsigned char>{} : ParseHex(vec["shrincs_msg"].get_str())};
-        const auto shrincs_sig{is_ecc ? std::vector<unsigned char>{} : ParseHex(vec["shrincs_sig"].get_str())};
+        const auto secp256k1_msg{HexField(vec["secp256k1_msg"], comment)};
+        const auto secp256k1_sig{HexField(vec["secp256k1_sig"], comment)};
+        const auto p521_msg{HexField(vec["p521_msg"], comment)};
+        const auto p521_sig{HexField(vec["p521_sig"], comment)};
+        const auto shrincs_msg{is_ecc ? std::vector<unsigned char>{} : HexField(vec["shrincs_msg"], comment)};
+        const auto shrincs_sig{is_ecc ? std::vector<unsigned char>{} : HexField(vec["shrincs_sig"], comment)};
+        // The secp256k1 verification below asserts on these sizes.
+        BOOST_REQUIRE_MESSAGE(secp256k1_msg.size() == 32U, comment);
+        BOOST_REQUIRE_MESSAGE(secp256k1_sig.size() == 64U, comment);
+        BOOST_REQUIRE_MESSAGE(p521_sig.size() == p521::SIGNATURE_SIZE, comment);
         std::vector<unsigned char> sig{secp256k1_sig};
         sig.insert(sig.end(), p521_sig.begin(), p521_sig.end());
         sig.insert(sig.end(), shrincs_sig.begin(), shrincs_sig.end());
