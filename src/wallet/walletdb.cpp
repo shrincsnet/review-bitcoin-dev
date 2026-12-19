@@ -807,7 +807,15 @@ static DBErrors LoadDescriptorWalletRecords(CWallet* pwallet, DatabaseBatch& bat
             std::vector<unsigned char> ser_xpub(BIP32_EXTKEY_SIZE);
             value >> ser_xpub;
             CExtPubKey xpub;
+            if (ser_xpub.size() != BIP32_EXTKEY_SIZE) {
+                err = strprintf("Error reading wallet database: descriptor cache xpub has invalid size %u (expected %u)", ser_xpub.size(), BIP32_EXTKEY_SIZE);
+                return DBErrors::CORRUPT;
+            }
             xpub.Decode(ser_xpub.data());
+            if (!xpub.pubkey.IsValid()) {
+                err = "Error reading wallet database: descriptor cache xpub is not a valid public key";
+                return DBErrors::CORRUPT;
+            }
             if (parent) {
                 cache.CacheParentExtPubKey(key_exp_index, xpub);
             } else {
@@ -830,7 +838,15 @@ static DBErrors LoadDescriptorWalletRecords(CWallet* pwallet, DatabaseBatch& bat
             std::vector<unsigned char> ser_xpub(BIP32_EXTKEY_SIZE);
             value >> ser_xpub;
             CExtPubKey xpub;
+            if (ser_xpub.size() != BIP32_EXTKEY_SIZE) {
+                err = strprintf("Error reading wallet database: descriptor cache xpub has invalid size %u (expected %u)", ser_xpub.size(), BIP32_EXTKEY_SIZE);
+                return DBErrors::CORRUPT;
+            }
             xpub.Decode(ser_xpub.data());
+            if (!xpub.pubkey.IsValid()) {
+                err = "Error reading wallet database: descriptor cache xpub is not a valid public key";
+                return DBErrors::CORRUPT;
+            }
             cache.CacheLastHardenedExtPubKey(key_exp_index, xpub);
             return DBErrors::LOAD_OK;
         });
