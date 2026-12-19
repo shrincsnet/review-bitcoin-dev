@@ -121,8 +121,10 @@ def sign_schnorr(seckey, msg, aux=bytes(32), flip_p=False, flip_r=False):
     if (point[1] % 2 == 1) != flip_p:
         d = ORDER - d
     pubkey = point[0].to_bytes(ELEMENT_SIZE, 'big')
-    # The nonce comes from 1024 bits of hash output, so its bias is negligible
-    # after the reduction modulo the 521-bit order.
+    # The nonce comes from 1024 bits of hash output. For a uniform 1024-bit input,
+    # reducing modulo the 521-bit order, with 2^1024 = q*n + r, has a maximum
+    # single-residue relative bias of r / 2^1024 (about 2^-503.148, since r > n / 2)
+    # and a total variation distance of r*(n - r) / (n * 2^1024) (about 2^-506.5).
     t = tagged_hash("P521Schnorr/aux", d.to_bytes(ELEMENT_SIZE, 'big') + aux)
     wide = b''.join(tagged_hash("P521Schnorr/nonce", bytes([i]) + t + pubkey + msg) for i in range(2))
     k = int.from_bytes(wide, 'big') % ORDER
