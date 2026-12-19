@@ -316,6 +316,7 @@ not offered.
   to a portable 128-bit type and is slower still.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
+- **Twist notes.** Exhaustive point-counting sweeps of both signs of every P-521 candidate seed below 1135 found no prime curve order and no prime twist order; the first prime-order curve is candidate 1135. The same sweeps for P-256 and P-384 have not been done and are open work, not out of scope. For seeds 600 to 799 the set of prime-order curves is empty, so there is no median twist smoothness to report. Any generic model of twist orders for prime-order curves must condition on the prime `ell` not dividing the curve order, which excludes `ell = 2`.
 - The fuzz targets and benchmarks do not cover the new code.
 
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
