@@ -181,6 +181,11 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+Notes for anyone re-screening curves of the form `y^2 = x^3 - 3x + b`:
+
+- For `b` in the field with `b != 0`, the j-invariant is `j(b) = 6912 / (4 - b^2)`. A value `j` (other than 0) is therefore reached by some `b` exactly when `4 - 6912 * j^-1` is a square. The case `b = 0` gives `j = 1728` and is excluded for non-zero `b`.
+- In PARI/GP, `ellsea(E, 1)` with a positive `tors` aborts early based on `#E(F_q)` only; it does not look at the quadratic twist. A negative `tors` is needed to check the twist. An early abort on `E` says only that `#E` is composite, and a twist of prime order can still exist, so a result is only a verdict on the same curve it was computed for.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
