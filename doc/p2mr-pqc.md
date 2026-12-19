@@ -177,6 +177,15 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+The curve is `y^2 = x^3 - 3x + b` with `b` non-zero. Fixing `a = -3` rules out
+only `j = 0`. With `b = 0`, `y^2 = x^3 - 3x` is a smooth curve with `j = 1728`
+and order `p + 1 = 2^521`; it is `b != 0` that keeps the curve away from it.
+As for canonical lifts: the field map `x -> x^p` is the identity on `F_p`, but the
+curve's Frobenius endomorphism `(x, y) -> (x^p, y^p)` has degree `p`, so every
+ordinary curve over `F_p` has a unique, non-trivial canonical lift over `Z_p`.
+Satoh-style point counting is impractical on this curve because the modular
+polynomial `Phi_p` has degree `p + 1 = 2^521`.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
