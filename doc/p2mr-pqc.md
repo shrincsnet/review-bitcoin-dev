@@ -181,6 +181,14 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+The verifier computes `s*G - e*P` with one joint double-and-add pass over 521 bits.
+It uses no curve endomorphism and no cube roots of unity: the curve has `a = -3`, so
+it is not a `j = 0` curve and has no such map. (On a `j = 0` curve over a prime
+field `p` congruent to 1 modulo 3, the map `(x, y) -> (beta*x mod p, y)` would use a
+cube root of unity `beta` in the base field, at the cost of one field multiplication;
+splitting a scalar would use a separate eigenvalue modulo the group order, never
+`beta`.)
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
