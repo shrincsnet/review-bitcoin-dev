@@ -306,6 +306,13 @@ not offered.
 - **No signing in the node.** The wallet, descriptors, PSBT and `signrawtransaction`
   know nothing of P2MR. The wallet can pay to a P2MR address and nothing else.
   The only signers are the test-only ones in `test/functional/test_framework`.
+- **`sendall` with `send_max` and unconfirmed parents.** The wallet's `sendall`
+  leaves out an output only when its value does not cover its own input fee. It
+  does not count the ancestor bump fee the wallet adds for outputs whose parent is
+  unconfirmed and pays a low feerate. Such an output can be swept anyway, and the
+  bump fee then comes out of the amount the recipient gets. Wait for the parent
+  to confirm, or pick the inputs yourself, until `sendall` uses the effective
+  value of each output.
 - **P-521 verification is slow:** about 0.9 ms per signature on one core of the
   machine this was written on, some 30 times a secp256k1 Schnorr signature. By
   that figure, a block full of them (about 20,000) would take 15 to 20 seconds
