@@ -317,6 +317,12 @@ not offered.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
+- **Key aggregation savings (BIP 327).** The rule that gives coefficient 1 to the
+  second distinct key applies to every entry equal to that key, not to a single
+  slot. If that key appears m times in a list of u keys, aggregation skips m
+  scalar multiplications, a fraction m/u of the list and at most (u-1)/u. It is
+  exactly one multiplication, or 1/u, only when the keys are all distinct; for
+  u = 10 that is 10%.
 
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
 [leaves]: https://delvingbitcoin.org/t/separate-leaf-types-for-ecc-and-pqc-scripts/3288
