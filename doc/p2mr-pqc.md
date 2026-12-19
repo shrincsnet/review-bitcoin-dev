@@ -181,6 +181,39 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+### Divisors of the P-521 group order and of its twist
+
+The P-521 verifier does not depend on the following facts. They are here so that
+no one reads the curve as having no structure near its order. All cost figures are
+in bits of work, using the same Cheon-style cost formulas throughout, and are
+compared with the multi-target Pollard-rho baseline of about 2^250.83 (with 2^20
+targets).
+
+- **`n + 1`.** It factors completely as `450 * 22193543 * q75 * q145 * q270`, where
+  the `q` factors are primes of 75, 145 and 270 bits. 72 divisors of `n + 1` lie in
+  `[2^121, 2^260]`, including `q145`. The cheapest cost is about 2^174.59 for the
+  `sqrt(n/d) + d` form and about 2^134.75 for the `sqrt(n/d) + sqrt(d)` form.
+  So the window is not empty. Only divisors `d <= 450` are ruled out.
+- **The 513-bit cofactor of `n + 1`** (`n + 1` divided by 450) is divisible by
+  22193543, a 25-bit number, so it is not a balanced 256-bit split. The identity
+  "divide by 450" still holds, but the 2^256.09 figure does not apply. Using the
+  known divisor `2 * 9 * q25 * q145` instead gives about 2^174.59.
+- **The 502-bit cofactor of `n - 1`.** The figure 2^250.704 holds only for divisors
+  of 790,328. The cofactor also has the 31-bit prime 1,458,105,463 (below 2^32),
+  which gives about 2^235.483. Together with the known 81-bit prime factor, a
+  divisor of about 130.48 bits gives about 2^195.260.
+- **The twist.** Write `n_twist = 35 * C_516`. `gcd(C_516 - 1, n_twist + 1) = 12`, so
+  the divisors 2, 3, 4, 6 and 12 of `C_516 - 1` also divide `n_twist + 1`. With
+  `d = 12` the Cheon cost on the full twist drops by 1.792 bits. The 516-bit
+  quotient `C_516` is not prime: `n_twist = 5 * 7 * 69697531 * 635884237 * q461`
+  with `q461` a 461-bit prime. The multi-target rho cost on the twist is therefore
+  about 220.61, 215.61 and 210.61 bits, a constant 30.21 bits below the curve.
+
+None of this is a practical attack. These attacks need an oracle that returns
+powers of the secret key (or of a related element), and Schnorr signatures over
+P-521 do not provide one. The conclusion that the curve has no trapdoor rests on
+that, not on the absence of divisors.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
