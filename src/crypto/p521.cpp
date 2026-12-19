@@ -307,7 +307,13 @@ Fe Inverse(const Fe& a)
     return Mul(SqrN(Pow2_519m1(a), 2), a);
 }
 
-/** A square root of a, if one exists: a^((p + 1) / 4) = a^(2^519), as p = 3 (mod 4). */
+/**
+ * A square root of a, if one exists: a^((p + 1) / 4) = a^(2^519), as p = 3 (mod 4).
+ *
+ * The candidate root squares to a if a is a quadratic residue and to -a
+ * otherwise, so it has to be squared once more to tell the two apart: 519
+ * squarings for the exponentiation plus 1 for that check, 520 in all.
+ */
 std::optional<Fe> Sqrt(const Fe& a)
 {
     const Fe root{SqrN(a, 519)};
@@ -416,7 +422,13 @@ std::optional<Affine> ToAffine(const Jacobian& a)
     return Affine{Mul(a.x, zinv2), Mul(a.y, Mul(zinv, zinv2))};
 }
 
-/** The point with X coordinate x and even Y coordinate, if x is on the curve. */
+/**
+ * The point with X coordinate x and even Y coordinate, if x is on the curve.
+ *
+ * Cost: 1 squaring and 1 multiplication for the right-hand side of the curve
+ * equation, plus the 520 squarings of Sqrt(), so 521 squarings and 1
+ * multiplication (522 field multiplications) in total.
+ */
 std::optional<Affine> LiftX(Bytes x_bytes)
 {
     const auto x{FeFromBytes(x_bytes)};
