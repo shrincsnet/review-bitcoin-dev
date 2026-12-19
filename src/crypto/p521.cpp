@@ -93,7 +93,9 @@ constexpr Element ParseHex(std::string_view hex)
 
 // Curve parameters of secp521r1, from SEC 2 section 2.6.1. The curve is
 // y^2 = x^3 - 3x + b over the field of p = 2^521 - 1 elements, with a group
-// of prime order n and cofactor 1.
+// of prime order n and cofactor 1. As p = 3 (mod 4), -1 is not a square, so
+// replacing b by -b gives the quadratic twist, whose group order is
+// 2 * (p + 1) - n and not n: the prime-order property does not carry over.
 constexpr Element CURVE_B{ParseHex(
     "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef1"
     "09e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b50"
