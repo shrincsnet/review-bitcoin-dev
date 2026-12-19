@@ -317,6 +317,11 @@ not offered.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
+- **P-521 parameters are taken as published.** The curve constants are those of SEC 2,
+  and this document makes no claim about how unique the published seed is. A small
+  estimated chance that two seeds give the same hash result describes a model of
+  random functions. It does not prove that no such pair exists for the actual hash
+  function, so uniqueness of the seed is not claimed here.
 
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
 [leaves]: https://delvingbitcoin.org/t/separate-leaf-types-for-ecc-and-pqc-scripts/3288
