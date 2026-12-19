@@ -177,6 +177,23 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+A note on how the curve was generated, since earlier research notes got some
+of these figures wrong. None of it affects the consensus rules, which use the
+fixed secp521r1 parameters:
+
+- With the elliptic-curve local factors 0.5895 (prime order) and 0.5744 (twin
+  primes), and 250 twist pairs rather than 500 curves, one expects about 0.816
+  prime-order curves and 0.00110 twin-prime pairs. The earlier claim that
+  modular corrections stay under 10% is retracted.
+- The generation seed is 160 bits and the 520-bit parameter is a deterministic
+  function of it. A seed-targeted j-invariant search therefore covers at most
+  2^160 values, not 2^520, and an arbitrary target is almost surely unreachable.
+  A zero coefficient (j = 1728) cannot be forced, as -27 is not 0 modulo p.
+- Assuming uniform output, the chance that one draw gives a singular candidate
+  is 2^-520: the two opposite nonzero coefficients share one square and so need
+  the same single value. A zero coefficient gives a smooth curve and is a
+  separate case.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
