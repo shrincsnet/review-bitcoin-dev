@@ -167,7 +167,10 @@ disabling the ECC leaf version disables every ECC-only spending path at once.
 ### Schnorr signatures over P-521
 
 BIP 340 with these changes. `p` is the field size `2^521 - 1`, `n` the order of
-the curve, `G` its generator, and numbers are 66 bytes, big-endian.
+the curve, `G` its generator, and numbers are 66 bytes, big-endian. The curve is
+secp521r1 with the SEC 2 parameters (`a = -3`, cofactor 1), and its security is that
+of those standard parameters: this document does not argue that fixing `a = -3`
+excludes every efficient endomorphism.
 
 - A public key is the X coordinate of a point with an even Y coordinate.
 - Tagged hashes use SHA-512: `hash_tag(x) = SHA512(SHA512(tag) || SHA512(tag) || x)`.
@@ -179,7 +182,8 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
 
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
-of hash output so that its bias modulo the 521-bit order is negligible.
+of hash output so that its bias modulo the 521-bit order is negligible: the
+statistical distance from a uniform nonce is at most `n / 2^1024`, below `2^-500`.
 
 ## The Tripwire
 
