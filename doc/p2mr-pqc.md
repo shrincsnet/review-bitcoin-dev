@@ -181,6 +181,38 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+### Notes on the curve-seed searches
+
+The reports on searching for curve seeds use these conventions. The numbers come
+from replay scripts of the analysis, not from this repository's test suite.
+
+- **Totals and extras.** Compare totals with expected totals. When a window is
+  fixed around a known hit, count only the *other* positions that fit on either
+  side: that is exactly 0 extras in one window and 14 in the other. A Poisson
+  comparison is a separate figure, and must say which count it models.
+- **Candidates 94 and 139.** These are replay checks, not census rows. Candidate
+  94 gives no curve at all. Candidate 139 gives a curve of even (composite)
+  order. For earlier candidates that fit in 224 bits, cite the prime-order
+  table.
+- **Block 1135.** Blocks 7, 88, 317, 530 and 815 share the first byte with it
+  (`d0`). Each has a different second byte, so the longest shared prefix is one
+  byte.
+- **Density of prime orders.** Curve orders are not random integers: the
+  Frobenius trace follows the determinant-`p` coset of GL_2(F_l) for each prime
+  `l`, so the parity and 3-torsion factors do not cancel. With
+  `C_p = 0.589514` the density is `C_p / ln(p) = 1 / 612.59` per Euler-valid
+  curve, so about 6.13e5, 6.13e7 and 6.13e9 Euler-valid curves (1.23e6, 1.23e8
+  and 1.23e10 raw seeds) are needed for the three target counts.
+- **Small primes up to 257.** A prime `q` divides the order with probability
+  `q / (q^2 - 1)` when `p = 1 (mod q)` and `1 / (q - 1)` otherwise. The
+  expected survival is 0.058964, about a 16.96x reduction. The earlier
+  "at most ~10x" bound does not hold. Timings were not measured, and that
+  conclusion is unchanged.
+- **Sieve at L = 100.** For odd primes the expected survival is 0.2132 (4.69x)
+  for a single curve and 0.0251 (39.87x) for a curve and its twist together. At
+  `l = 2` both are multiplied by 1/3. The sum over odd primes is 1,058, against
+  1,060 with `l = 2`. These are model expectations, not a census.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
