@@ -177,6 +177,26 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
 
+**Batch verification.** An implementation that checks several signatures at once
+with random weights must first apply these checks to every item, exactly as the
+single verification above does, and reject the item if any fails:
+
+- the public key is 66 bytes and the signature is 132 bytes;
+- `r < p`, and `r` is the X coordinate of a point on the curve (the point with
+  that X coordinate and an even Y coordinate exists);
+- `s < n`;
+- the public key is the X coordinate of a point on the curve.
+
+The `s < n` check matters most. The challenge hash does not cover `s`, and
+`n*G` is the point at infinity, so `(r, s + k*n)` fits in 66 bytes for small `k`
+and yields exactly the same residual as the valid `(r, s)`. Such signatures are
+invalid by consensus, yet no choice of weights can expose them. They have to be
+rejected before batching, and `src/test/data/p521_schnorr_vectors.json` has a
+vector for it ("s + n, truncated to 66 bytes"). For items that pass these checks,
+weights drawn uniformly from `[1, 2^w)` let a batch that contains an invalid
+signature pass with probability at most `1 / (2^w - 1)`, since each weight has
+`2^w - 1` possible values.
+
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
