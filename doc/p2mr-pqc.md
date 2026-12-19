@@ -297,6 +297,35 @@ not define type `0x02`, which that draft's companion document gives to BIP 340
 over secp256k1: here the types are bitmasks of schemes, and secp256k1 alone is
 not offered.
 
+## Torsion census of P-521 candidate curves
+
+This section records corrected figures for an earlier search over curves of the form
+`y^2 = x^3 - 3x + b` over the field of `2^521 - 1` elements. It does not affect the
+verifier: the P-521 group has prime order and cofactor 1, so it has no small torsion.
+
+- **2-torsion** is tested with `gcd(x^p - x, x^3 - 3x + b)`. Checking only whether
+  `108 - 27b^2` is a non-residue misses the curves with three roots. Over the 584
+  curves of seeds 0 to 1135, 397 have 2-torsion and 187 have odd order.
+- **5-torsion** uses the exact Weierstrass 5-division polynomial, with a
+  quadratic-residue check on the lifted `y`. A garbled polynomial that is divisible
+  by `x` wrongly rejects every curve, P-521 included.
+
+| Range | Odd | Left after 3 | Left after 5 | Left after 7 |
+|---|---|---|---|---|
+| Seeds 0 to 1134 (583 curves) | 186 | 118 (68 removed) | 87 (31 removed) | 73 (14 removed) |
+| Seeds 0 to 1135 (584 curves) | 187 | 119 (68 removed) | 88 (31 removed) | not recomputed |
+
+Counts for primes 11 to 97 are to be recomputed from the 73-curve set.
+
+- **Twists of seeds 960 to 1079.** 59 seeds are valid. 42 of them have 2-torsion,
+  seed 1059 among them, so at most 17 have odd order. Of those 17, 8 survive
+  primes 2 and 3 on the twist. Checks for primes 3 to 29 and the square-free
+  discriminant bit counts apply to these 17 only.
+- **A gcd of degree 8 for 17-torsion** is the number of x-coordinates of one
+  rational cyclic subgroup of order 17. The full 17-torsion has 144. So it shows
+  that 17 can divide the group order if the roots are accepted. It does not show
+  that 289 or 1156 divide it.
+
 ## Limits
 
 - **Not reviewed.** The SHRINCS and P-521 verifiers are new code, checked against
