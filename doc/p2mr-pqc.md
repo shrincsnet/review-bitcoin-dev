@@ -181,6 +181,24 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+#### Note: isomorphisms of the `a = 0` curve family
+
+P-521 itself is an `a = -3` curve, and nothing in this section changes that. For
+the unrelated family `y^2 = x^3 + b` over the same field (`a = 0`, `j = 0`), the
+rules are different, and the `a = -3` conditions (such as `u^4 = 1`) do not apply:
+
+- For any non-zero `u`, `(x, y) -> (u^2 x, u^3 y)` is an isomorphism over the field
+  from the curve with `b` to the curve with `u^6 b`. Since `p = 2^521 - 1` is 1
+  modulo 6, the six cosets of sixth powers (indexed by `b^((p-1)/6)`) are exactly
+  the six isomorphism classes.
+- With `u = 2`, `(x, y) -> (4x, 8y)` maps `b = 37, 38, 39` to `b = 2368, 2432, 2496`
+  (a factor of 64). These pairs are isomorphic, and all have `j = 0`.
+- If `b = u^6` and `p = 1 (mod 3)`, the point `(0, u^3)` has order 3, and
+  `x^3 = -u^6` has three roots in the field, so the curve has full 2-torsion. The
+  group order is therefore a multiple of 12. This applies to `b = 1458`, which is
+  `(2^87 * 3)^6` modulo `p`, and needs no computation of the full group order. For
+  example, the `b = 1` curve is `y^2 = x^3 + 1`.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
