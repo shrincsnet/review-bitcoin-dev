@@ -110,6 +110,8 @@ constexpr Element CURVE_N{ParseHex(
     "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
     "fffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138"
     "6409")};
+// For reference, p - n = 0x5ae79787c40d069948033feb708f65a2fc44a36477663b851449048e16ec79bf6.
+// The order n has 132 hexadecimal digits in the constant above (a 521-bit number).
 
 /** Bit i (least significant first) of a big-endian number. */
 bool GetBit(Bytes be, unsigned i)
