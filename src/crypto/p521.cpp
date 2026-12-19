@@ -358,9 +358,9 @@ struct Affine {
 
 /** A point in Jacobian coordinates: (X / Z^2, Y / Z^3), or the point at infinity. */
 struct Jacobian {
-    Fe x;
-    Fe y;
-    Fe z;
+    Fe x{};
+    Fe y{};
+    Fe z{};
     bool infinity{true};
 };
 

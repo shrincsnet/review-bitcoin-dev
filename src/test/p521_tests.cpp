@@ -40,6 +40,15 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
         auto other_msg{msg};
         other_msg.push_back(0);
         BOOST_CHECK(!p521::VerifySchnorr(other_msg, sig, pubkey));
+        // Each of the seven unused top bits of r, and of the public key, makes the input invalid.
+        for (unsigned bit = 1; bit < 8; ++bit) {
+            auto bad_sig{sig};
+            bad_sig[0] |= static_cast<unsigned char>(1U << bit);
+            BOOST_CHECK_MESSAGE(!p521::VerifySchnorr(msg, bad_sig, pubkey), vec["comment"].get_str() << ", r bit " << (512 + bit + 1));
+            auto bad_pubkey{pubkey};
+            bad_pubkey[0] |= static_cast<unsigned char>(1U << bit);
+            BOOST_CHECK_MESSAGE(!p521::VerifySchnorr(msg, sig, bad_pubkey), vec["comment"].get_str() << ", pubkey bit " << (512 + bit + 1));
+        }
     }
     BOOST_CHECK_GE(valid, 30U);
 }
@@ -55,8 +64,12 @@ BOOST_AUTO_TEST_CASE(pubkey_validity)
     std::vector<unsigned char> p(p521::PUBKEY_SIZE, 0xff);
     p[0] = 0x01;
     BOOST_CHECK(!p521::IsValidPubKey(p));
-    pubkey[0] = 0x02;
-    BOOST_CHECK(!p521::IsValidPubKey(pubkey));
+    // Each of the seven unused top bits of the first byte is refused, not ignored.
+    for (unsigned bit = 1; bit < 8; ++bit) {
+        pubkey[0] = static_cast<unsigned char>(1U << bit);
+        BOOST_CHECK_MESSAGE(!p521::IsValidPubKey(pubkey), "top bit 0x" << std::hex << (1U << bit));
+    }
+    pubkey[0] = 0;
     // About half of all X coordinates are on the curve.
     size_t on_curve{0};
     for (unsigned i = 0; i < 200; ++i) {
@@ -67,6 +80,12 @@ BOOST_AUTO_TEST_CASE(pubkey_validity)
     }
     BOOST_CHECK_GT(on_curve, 60U);
     BOOST_CHECK_LT(on_curve, 140U);
+    // x = 3, 5 and 7 are not on the curve: x^3 - 3x + b is not a square.
+    for (const unsigned char small_x : {3, 5, 7}) {
+        std::vector<unsigned char> x(p521::PUBKEY_SIZE, 0);
+        x[65] = small_x;
+        BOOST_CHECK_MESSAGE(!p521::IsValidPubKey(x), "x = " << int{small_x});
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
