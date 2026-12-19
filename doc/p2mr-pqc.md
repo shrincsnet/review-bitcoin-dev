@@ -181,6 +181,33 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+#### Cheon-attack margin of P-521
+
+Cheon's attack on the discrete logarithm needs the auxiliary points `a*P` and
+`a^d*P`, where `d` divides `n - 1` (or `n + 1`, using the twist). Its cost is
+roughly `sqrt(n / d)` group operations, so a larger divisor `d` means a cheaper
+attack. The figures below are the cost of that formula for the divisors named.
+
+- Searching only divisors up to 10^6 finds `d_{n-1} = 790,328 = 2^3 * 7 * 11 * 1283`
+  and `d_{n+1} = 450 = 2 * 3^2 * 5^2`. These are 2^16-smooth, and they give
+  `2^250.704` and `2^256.093`. Those two numbers are bounds for that truncation
+  only, not for the full factorizations. Of the two, `2^256.093` is the raw
+  `sqrt(n / 450)`; the Pollard-rho-scaled value is `2^255.919`.
+- Using the known larger prime factors of `n - 1` lowers the bound to `2^195.26`.
+- For `n + 1`, the prime factor 22,193,543 gives `d = 9,987,094,350` and a bound of
+  `2^243.891`. The 513-bit cofactor of `n + 1` is completely factored into four
+  primes of 25, 75, 145 and 270 bits (`f1 < f2 < f3 < f4`). Taking
+  `d = 18 * f1 * f3` gives `sqrt(n / d) + d = 2^174.589`, and the plain
+  `sqrt(n / d)` minimum over all divisors is `2^134.75`, at `d = f4`.
+- Among the 10^6-truncated divisors, `d = 1283` alone costs the attacker about
+  `2^255.337`, which is 4.63 bits *more* than `d = 790,328` costs: it leaves a
+  larger margin, not a smaller one.
+
+The full-factorization figures are what the formula gives on paper. Cheon's attack
+needs the signer or verifier to reveal `a^d*P` for a large `d`, and ordinary
+Schnorr verification over P-521 exposes no such auxiliary points, so none of these
+numbers is an attack on the scheme as specified here.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
