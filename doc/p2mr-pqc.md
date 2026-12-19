@@ -179,7 +179,12 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
 
 Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
-of hash output so that its bias modulo the 521-bit order is negligible.
+of hash output so that its bias modulo the 521-bit order is negligible. For a
+uniform 1024-bit input, with `2^1024 = q*n + r`, the largest relative deviation of
+any single residue from `1/n` is `r / 2^1024`, about 2^-503.148 (not `(n - r) / 2^1024`,
+which is the deviation of the over-represented residues only), and the total
+variation distance from uniform is `r*(n - r) / (n * 2^1024)`, about 2^-506.5. These
+are statistical bounds for a uniform input, not a claim about the hash output.
 
 ## The Tripwire
 
