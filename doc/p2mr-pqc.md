@@ -181,6 +181,32 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+#### Background: the P-521 seed search
+
+This is background only; nothing in it is a consensus rule. Counts about the
+search for the curve's seed are easy to get wrong, so these are the ones to use:
+
+- Curve generation expands a seed with the standard FIPS 186 / X9.62 method:
+  four consecutive hash blocks make a 520-bit value, and the top word `W_0` is
+  masked to 40 bits (not 41). It then tests the Euler quadratic-residue
+  condition on the result. A single raw 160-bit hash and the Schnorr `s < n`
+  check are not substitutes for this.
+- Of the 1,136 seeds `S_0` to `S_1135`, 584 pass the Euler test and 552 do not.
+  The 584 seeds give 1,168 signed curves (`+b` and `-b`).
+- The 584 seeds give 584 distinct j-invariants, forming 584 twist pairs. There
+  is no "at most 292" bound.
+- The 552 non-residue seeds define no curve. The other 584 define genuine
+  nonsingular curves, and 583 of those were rejected because their group order
+  is composite. It is wrong to say that all 584 have prime order.
+- For the published seed `S_1135`, the bit-reversed variant passes the Euler
+  test like the original, while the nibble-swapped variant fails it.
+- Timestamp 871002724 is the midpoint of the window 870999124 to 871006324. Its
+  first hit is `S_1135`, which is P-521 itself, so that window contains a
+  trivial self-match.
+- When counting group orders of 522 bits among signed pairs, the threshold is
+  inclusive: a value equal to `2^521` already needs 522 bits. Pairs of equal
+  orders must be counted separately from the sign-pairing argument.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
