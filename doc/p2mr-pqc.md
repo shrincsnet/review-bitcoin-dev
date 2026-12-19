@@ -181,6 +181,16 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+The challenge is a 512-bit hash, not a number reduced modulo `n`. In a security
+proof, the additive error term that depends on the size of the challenge space
+therefore grows from `1/n` to `2^-512`. The increase is exactly
+`2^-512 - 1/n = ((n - 2^512) / n) * 2^-512`, about `0.998047 * 2^-512`: a
+small loosening, which stays negligible.
+
+A nonce must never be used for two signatures under the same key, whether both are
+Schnorr signatures or one is ECDSA: two signatures with the same nonce reveal the
+private key with a constant amount of work.
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
