@@ -303,6 +303,22 @@ not offered.
   the reference implementation of the SHRINCS draft and against an independent
   Python implementation of P-521. SHRINCS itself is a draft with no finished
   security proof.
+- **P-521 security estimates.** Figures quoted for P-521 in review notes are
+  these, computed exactly. The curve's generation parameters are finite: the seed
+  is at most 160 bits (24.91 bits for 1997 timestamps), the candidate offset
+  `k <= 2000` is 10.97 bits, and the base point may be any of the `n - 1`
+  non-identity points (521.00 bits, or 520.00 with an even Y coordinate). The
+  embedding degree is exactly `(n - 1) / 4` (519 bits), with `n - 1` fully
+  factored, so there is no open factoring question. Cheon-style attacks cost
+  about 2^195.26 group operations using divisors of `n - 1`, and about 2^243.89
+  (using the factor 22,193,543) or 2^174.59 (best over all divisors) using
+  divisors of `n + 1`. The comparison of 790,328 against 450 holds only for
+  factors up to 10^6. Lattice attacks on biased nonces need roughly 1.0 to 2.2
+  million times fewer signatures than Fourier-transform attacks (about six
+  decimal orders of magnitude); the 2^26 signature point of the latter is a
+  memory-balanced heuristic, not a lower bound. The modular-polynomial reduction
+  costs 0.085% to 1.19% of the minimal sweep, crossing 1% at 11.75 field
+  multiplication equivalents.
 - **No signing in the node.** The wallet, descriptors, PSBT and `signrawtransaction`
   know nothing of P2MR. The wallet can pay to a P2MR address and nothing else.
   The only signers are the test-only ones in `test/functional/test_framework`.
