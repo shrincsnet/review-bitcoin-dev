@@ -181,6 +181,25 @@ Signing is not part of the consensus rules. The reference signer,
 `test/functional/test_framework/crypto/p521.py`, derives the nonce from 1024 bits
 of hash output so that its bias modulo the 521-bit order is negligible.
 
+**Note on factoring checks with GMP-ECM.** If you replay an ECM run against a
+cofactor of a P-521 parameter, be aware of three things in GMP-ECM 7.0.x:
+
+- `-param 1` and `-param 3` are batch Montgomery curves, with
+  `d = sigma^2 / 2^64` and `d = sigma / 2^32`. They only guarantee that 4 divides
+  the group order. They are not the Z/12Z (Suyama) or Z/2Z x Z/8Z
+  (twisted Edwards) torsion families. For `sigma = 2` both have 8 points modulo 5.
+- `-sigma s0 -c N` does not step through `s0 + i`: GMP-ECM 7.0.6 repeats the same
+  curve on every run. Start one process per curve with an explicit seed.
+- If B2 is left out, GMP-ECM chooses its own default (5,706,890,290 with a
+  degree 6 Dickson polynomial), not 300,000,000. Always pass both bounds.
+
+A replay of 11,000 distinct curves with B1 = 3,000,000 and B2 = 300,000,000 is
+therefore:
+
+    for seed in $(seq 1 11000); do
+        ecm -sigma 1:$seed 3000000 300000000 < number.txt
+    done
+
 ## The Tripwire
 
 The Tripwire output is the P2MR output with two leaves, both `<K> OP_CHECKSIG` of
