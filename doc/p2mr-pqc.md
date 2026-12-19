@@ -317,6 +317,27 @@ not offered.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
+- **Quantum resource estimates for P-521 are taken from the cited papers, not
+  measured here.** Where they are quoted, use these figures:
+  - Chevignard, Fouque and Schrottenloher (ePrint 2026/280, Lemma 6) need a
+    residue-number-system modulus M > 2^2,939,648 (2,939,127 bits above `p`),
+    which is 183,728 slots of 16 bits, or about 150,562 primes of 16 to 21 bits.
+    Reconstruction uses explicit Chinese remainder recombination. There is no
+    small-headroom variant with a few dozen moduli.
+  - Haner et al. (2020) in-place table lookup adds about `w_a` logical qubits,
+    not `2^w`. Their low-width P-521 circuit uses 4,258 logical qubits with
+    `w_a = 22`, which fits under both a 4,719 and a 4,300 qubit cap.
+  - In a Draper quantum-Fourier-transform adder of width `w`, the rotation
+    `CR_k` occurs `w - k + 1` times per layer. A bare adder has 3 layers and a
+    modular (Beauregard) adder has 9. At 3k T gates per rotation this is about
+    213.3 million T gates bare and 643.7 million modular, and at least 103.7x
+    the cost under an approximate transform. When comparing with Gidney's
+    circuit, price a Toffoli at 4 T gates (4,168 to 6,252 T).
+  - For Ekera-Hastad with parameter `s`, the additions per run are
+    `m + pad + ceil(m/s)`: on P-521, 652 instead of 1,042 (1.598x fewer per
+    run, 2.503x more in total over four runs). Post-processing builds one
+    lattice of dimension (number of runs + 1) from all runs; the choice of `s`
+    trades success probability against the number of runs.
 
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
 [leaves]: https://delvingbitcoin.org/t/separate-leaf-types-for-ecc-and-pqc-scripts/3288
