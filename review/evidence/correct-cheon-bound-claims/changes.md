@@ -1,0 +1,7 @@
+# Changes and sources — Correct P-521 Cheon-attack margin claims in the PQC doc
+
+Several notes treat 450 (n+1) and 790,328 (n-1) as the complete smooth parts and conclude the Cheon cost stays at or above 2^250. Known factors such as 22,193,543, and the full four-prime split of the 513-bit cofactor, lower the bound to 2^243.89 and 2^174.59 for n+1. The n-1 remainder is also already factored. The PR fixes the figures and the direction-of-margin wording, and qualifies the old numbers as truncation-limited.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `doc/p2mr-pqc.md` | Adds a Cheon-attack margin section that qualifies the 10^6-truncated bounds, reports the factorization-based bounds, fixes the d=1283 comparison direction, distinguishes raw and rho-scaled values, and keeps the no-auxiliary-oracle caveat. | [FND-104720](https://shrincs.review/findings/FND-104720/) · [FND-105080](https://shrincs.review/findings/FND-105080/) · [FND-105093](https://shrincs.review/findings/FND-105093/) · [FND-105306](https://shrincs.review/findings/FND-105306/) · [FND-104847](https://shrincs.review/findings/FND-104847/) · [FND-105260](https://shrincs.review/findings/FND-105260/) · [FND-104785](https://shrincs.review/findings/FND-104785/) · [FND-104768](https://shrincs.review/findings/FND-104768/) |
