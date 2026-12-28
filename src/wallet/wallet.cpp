@@ -3710,7 +3710,13 @@ void CWallet::SetupDescriptorScriptPubKeyMans()
                 if (!desc->GetOutputType()) {
                     continue;
                 }
-                OutputType t =  *desc->GetOutputType();
+                if (!desc->IsRange()) {
+                    // Non-ranged descriptors (e.g. addr()) cannot issue new addresses and
+                    // must not replace an existing ranged manager for the same output type.
+                    WalletLogPrintf("Skipping non-ranged descriptor from external signer: %s\n", desc_str);
+                    continue;
+                }
+                OutputType t = *desc->GetOutputType();
                 auto spk_manager = ExternalSignerScriptPubKeyMan::CreateNew(*this, batch, m_keypool_size, std::move(desc));
                 uint256 id = spk_manager->GetID();
                 AddScriptPubKeyMan(id, std::move(spk_manager));
