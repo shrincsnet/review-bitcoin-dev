@@ -186,6 +186,15 @@ PartiallySignedTransaction ProcessPSBT(const std::string& psbt_string, const std
         }
         if (tx) {
             psbt_input.non_witness_utxo = tx;
+            // P2MR spends commit to the amount via witness_utxo; populate it
+            // here so these inputs match those found in the UTXO set.
+            const uint32_t prev_n{psbt_input.GetOutPoint().n};
+            if (prev_n < tx->vout.size()) {
+                std::vector<std::vector<unsigned char>> p2mr_solutions;
+                if (Solver(tx->vout[prev_n].scriptPubKey, p2mr_solutions) == TxoutType::WITNESS_V2_P2MR) {
+                    psbt_input.witness_utxo = tx->vout[prev_n];
+                }
+            }
         } else {
             coins[psbt_input.GetOutPoint()]; // Create empty map entry keyed by prevout
         }
