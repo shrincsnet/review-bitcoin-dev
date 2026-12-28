@@ -136,6 +136,9 @@ struct MempoolAcceptResult {
     enum class ResultType {
         VALID, //!> Fully validated, valid.
         INVALID, //!> Invalid.
+        // Callers that assemble packages from their own state (e.g. an orphanage child that
+        // reached the mempool through RPC) can receive this for a transaction they did not
+        // expect to be present, and must handle it instead of asserting.
         MEMPOOL_ENTRY, //!> Valid, transaction was already in the mempool.
         DIFFERENT_WITNESS, //!> Not validated. A same-txid-different-witness tx (see m_other_wtxid) already exists in the mempool and was not replaced.
     };
