@@ -171,8 +171,10 @@ the curve, `G` its generator, and numbers are 66 bytes, big-endian.
 
 - A public key is the X coordinate of a point with an even Y coordinate.
 - Tagged hashes use SHA-512: `hash_tag(x) = SHA512(SHA512(tag) || SHA512(tag) || x)`.
-- To verify a signature `(r, s)` of `m` under the key `P`: fail if `r >= p`,
-  `s >= n` or `P` is not on the curve. Let
+- To verify a signature `(r, s)` of `m` under the key `P`: fail if `x(P) >= p`,
+  `r >= p`, `s >= n` or `P` is not on the curve. A 66-byte public key or `r` is
+  at or above `p` when any of the top seven bits of its first byte is set, or when
+  it equals `2^521 - 1`. Let
   `e = int(hash_"P521Schnorr/challenge"(bytes(r) || bytes(P) || m))`. No
   reduction is needed, as `n > 2^512`. Let `R = s*G - e*P`. Fail if `R` is the
   point at infinity, has an odd Y coordinate, or `x(R) != r`.
