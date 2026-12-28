@@ -309,3 +309,46 @@ BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+#include <consensus/params.h>
+#include <deploymentinfo.h>
+
+#include <optional>
+#include <set>
+#include <string>
+
+BOOST_AUTO_TEST_SUITE(deployment_name_tests)
+
+BOOST_AUTO_TEST_CASE(buried_deployment_names_unique_and_resolvable)
+{
+    std::set<std::string> names;
+    int count{0};
+    for (int v = Consensus::DEPLOYMENT_HEIGHTINCB; v <= Consensus::DEPLOYMENT_P2MR; ++v) {
+        const auto dep{static_cast<Consensus::BuriedDeployment>(v)};
+        BOOST_REQUIRE(Consensus::ValidDeployment(dep));
+        const std::string name{DeploymentName(dep)};
+        BOOST_CHECK(!name.empty());
+        // Every buried deployment must report its own, distinct name.
+        BOOST_CHECK_MESSAGE(names.insert(name).second, "duplicate deployment name: " + name);
+        ++count;
+
+        // If a reported name can be looked up, it must resolve to the same deployment.
+        // CLTV and DERSIG are reported as bip65/bip66 but are selected by the
+        // option names cltv/dersig, so they are checked separately below.
+        const auto found{GetBuriedDeployment(name)};
+        if (dep != Consensus::DEPLOYMENT_CLTV && dep != Consensus::DEPLOYMENT_DERSIG) {
+            BOOST_CHECK(found.has_value());
+        }
+        if (found) BOOST_CHECK(*found == dep);
+    }
+    BOOST_CHECK_EQUAL(count, 6);
+    BOOST_CHECK_EQUAL(names.size(), 6U);
+
+    const auto cltv{GetBuriedDeployment("cltv")};
+    BOOST_CHECK(cltv && *cltv == Consensus::DEPLOYMENT_CLTV);
+    const auto dersig{GetBuriedDeployment("dersig")};
+    BOOST_CHECK(dersig && *dersig == Consensus::DEPLOYMENT_DERSIG);
+    BOOST_CHECK(!GetBuriedDeployment("not-a-deployment").has_value());
+}
+
+BOOST_AUTO_TEST_SUITE_END()

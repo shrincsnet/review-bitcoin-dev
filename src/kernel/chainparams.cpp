@@ -81,6 +81,7 @@ void CChainParams::ApplyDeploymentOptions(const DeploymentOptions& opts)
     consensus.p2mr_tripwire_script.assign(tripwire_script.begin(), tripwire_script.end());
 
     for (const auto& [dep, height] : opts.activation_heights) {
+        assert(Consensus::ValidDeployment(dep));
         switch (dep) {
         case Consensus::BuriedDeployment::DEPLOYMENT_SEGWIT:
             consensus.SegwitHeight = int{height};
