@@ -88,6 +88,7 @@ class EphemeralDustTest(BitcoinTestFramework):
         self.test_unspent_ephemeral()
         self.test_reorgs()
         self.test_no_minrelay_fee()
+        self.test_import_fee_delta()
 
     def test_normal_dust(self):
         self.log.info("Create 0-value dusty output, show that it works inside truc when spent in package")
@@ -477,6 +478,32 @@ class EphemeralDustTest(BitcoinTestFramework):
         self.connect_nodes(0, 1)
 
         assert_equal(self.nodes[0].getrawmempool(), [])
+
+    def test_import_fee_delta(self):
+        self.log.info("Test that importmempool does not apply fee deltas to in-mempool ephemeral dust parents")
+
+        node = self.nodes[0]
+        assert_equal(node.getrawmempool(), [])
+        dusty_tx, sweep_tx = self.create_ephemeral_dust_package(tx_version=3)
+
+        # Record a delta for the (not yet in mempool) dusty parent and dump it
+        node.prioritisetransaction(txid=dusty_tx["txid"], dummy=0, fee_delta=1000)
+        dump_path = node.dumpmempool()["filename"]
+
+        # Clear the delta so the package can be accepted
+        node.prioritisetransaction(txid=dusty_tx["txid"], dummy=0, fee_delta=-1000)
+        assert_equal(node.getprioritisedtransactions(), {})
+        res = node.submitpackage([dusty_tx["hex"], sweep_tx["hex"]])
+        assert_equal(res["package_msg"], "success")
+
+        node.importmempool(dump_path, {"apply_fee_delta_priority": True})
+
+        # The parent must stay zero-fee so it is never mined alone
+        assert_equal(node.getmempoolentry(dusty_tx["txid"])["fees"]["modified"], Decimal(0))
+        assert_equal(node.getprioritisedtransactions(), {})
+
+        self.generate(node, 1)
+        assert_equal(node.getrawmempool(), [])
 
 if __name__ == "__main__":
     EphemeralDustTest(__file__).main()

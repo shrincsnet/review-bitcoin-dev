@@ -6,6 +6,7 @@
 
 #include <clientversion.h>
 #include <consensus/amount.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <random.h>
 #include <serialize.h>
@@ -39,6 +40,13 @@ namespace node {
 
 static const uint64_t MEMPOOL_DUMP_VERSION_NO_XOR_KEY{1};
 static const uint64_t MEMPOOL_DUMP_VERSION{2};
+
+//! Mirrors the prioritisetransaction RPC: fee deltas are not supported for
+//! transactions with dust outputs when standardness is required.
+static bool HasDustUnderPolicy(const CTxMemPool& pool, const CTransaction& tx)
+{
+    return pool.m_opts.require_standard && !GetDust(tx, pool.m_opts.dust_relay_feerate).empty();
+}
 
 bool LoadMempool(CTxMemPool& pool, const fs::path& load_path, Chainstate& active_chainstate, ImportMempoolOptions&& opts)
 {
@@ -97,7 +105,7 @@ bool LoadMempool(CTxMemPool& pool, const fs::path& load_path, Chainstate& active
             }
 
             CAmount amountdelta = nFeeDelta;
-            if (amountdelta && opts.apply_fee_delta_priority) {
+            if (amountdelta && opts.apply_fee_delta_priority && !HasDustUnderPolicy(pool, *tx)) {
                 pool.PrioritiseTransaction(tx->GetHash(), amountdelta);
             }
             if (nTime > TicksSinceEpoch<std::chrono::seconds>(now - pool.m_opts.expiry)) {
@@ -127,6 +135,8 @@ bool LoadMempool(CTxMemPool& pool, const fs::path& load_path, Chainstate& active
 
         if (opts.apply_fee_delta_priority) {
             for (const auto& i : mapDeltas) {
+                const CTransactionRef pooled_tx{pool.get(i.first)};
+                if (pooled_tx && HasDustUnderPolicy(pool, *pooled_tx)) continue;
                 pool.PrioritiseTransaction(i.first, i.second);
             }
         }
