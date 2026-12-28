@@ -63,11 +63,27 @@ GCSFilter::GCSFilter(const Params& params, std::vector<unsigned char> encoded_fi
     // Verify that the encoded filter contains exactly N elements. If it has too much or too little
     // data, a std::ios_base::failure exception will be raised.
     BitStreamReader bitreader{stream};
+    uint64_t last_value{0};
+    uint64_t bits_read{0};
     for (uint64_t i = 0; i < m_N; ++i) {
-        GolombRiceDecode(bitreader, m_params.m_P);
+        const uint64_t delta{GolombRiceDecode(bitreader, m_params.m_P)};
+        // Every reconstructed value must stay below N * M.
+        if (delta >= m_F - last_value) {
+            throw std::ios_base::failure("encoded_filter contains out-of-range value");
+        }
+        last_value += delta;
+        bits_read += (delta >> m_params.m_P) + 1 + m_params.m_P;
     }
     if (!stream.empty()) {
         throw std::ios_base::failure("encoded_filter contains excess data");
+    }
+    // Unused bits in the final byte must be zero.
+    if (m_N > 0 && bits_read % 8 != 0) {
+        const unsigned padding_bits{static_cast<unsigned>(8 - bits_read % 8)};
+        const unsigned char padding_mask{static_cast<unsigned char>((1U << padding_bits) - 1)};
+        if (m_encoded.back() & padding_mask) {
+            throw std::ios_base::failure("encoded_filter contains non-zero padding");
+        }
     }
 }
 
