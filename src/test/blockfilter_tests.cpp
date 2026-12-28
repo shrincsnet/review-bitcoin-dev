@@ -16,6 +16,8 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <ios>
+
 BOOST_AUTO_TEST_SUITE(blockfilter_tests)
 
 BOOST_AUTO_TEST_CASE(gcsfilter_test)
@@ -52,6 +54,21 @@ BOOST_AUTO_TEST_CASE(gcsfilter_default_constructor)
     BOOST_CHECK_EQUAL(params.m_siphash_k1, 0U);
     BOOST_CHECK_EQUAL(params.m_P, 0);
     BOOST_CHECK_EQUAL(params.m_M, 1U);
+}
+
+BOOST_AUTO_TEST_CASE(gcsfilter_decode_strictness)
+{
+    const GCSFilter::Params params{0, 0, 19, 784931};
+    // One element with value zero: 20 bits used, 4 padding bits.
+    BOOST_CHECK_NO_THROW(GCSFilter(params, {0x01, 0x00, 0x00, 0x00}, /*skip_decode_check=*/false));
+    // Same bytes but with non-zero padding must be rejected.
+    BOOST_CHECK_THROW(GCSFilter(params, {0x01, 0x00, 0x00, 0x0f}, /*skip_decode_check=*/false), std::ios_base::failure);
+
+    // With M = 1 and a single element, the only valid value is 0.
+    const GCSFilter::Params small_params{0, 0, 0, 1};
+    BOOST_CHECK_NO_THROW(GCSFilter(small_params, {0x01, 0x00}, /*skip_decode_check=*/false));
+    // Value 1 is not below N * M = 1.
+    BOOST_CHECK_THROW(GCSFilter(small_params, {0x01, 0x80}, /*skip_decode_check=*/false), std::ios_base::failure);
 }
 
 BOOST_AUTO_TEST_CASE(blockfilter_basic_test)
