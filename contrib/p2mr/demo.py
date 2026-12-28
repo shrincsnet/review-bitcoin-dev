@@ -58,27 +58,58 @@ AMOUNT = 100_000
 FEE = 10_000
 
 
+def split_cli(value):
+    """Split the --cli value into words, refusing an empty or blank command."""
+    words = shlex.split(value)
+    if not words:
+        sys.exit("--cli must not be empty. Pass credentials through a config file or cookie, not -rpcpassword inside --cli.")
+    return words
+
+
+def parse_cli_output(text):
+    """Parse JSON objects and arrays; return everything else as plain text."""
+    text = text.strip()
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+    if isinstance(value, (dict, list)):
+        return value
+    return text
+
+
+def block_height(reply):
+    """Return a getblockcount reply as an int, or exit if it is not a whole number."""
+    try:
+        return int(str(reply).strip())
+    except ValueError:
+        sys.exit(f"getblockcount returned a non-numeric height: {reply!r}")
+
+
+def wait_for_height_above(get_height, start, sleep=time.sleep):
+    """Wait until the height is strictly greater than start (also if the tip dropped)."""
+    while get_height() <= start:
+        sleep(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cli", required=True, help="the bitcoin-cli command, with its options")
     parser.add_argument("--mine-cmd", help="a command that makes a block; without it, wait for one")
     args = parser.parse_args()
+    cli_words = split_cli(args.cli)
 
     def cli(*params):
-        out = subprocess.run(shlex.split(args.cli) + [str(p) for p in params], capture_output=True, text=True)
+        out = subprocess.run(cli_words + [str(p) for p in params], capture_output=True, text=True)
         if out.returncode != 0:
             sys.exit(f"bitcoin-cli {params[0]} failed: {out.stderr.strip()}")
-        try:
-            return json.loads(out.stdout)
-        except json.JSONDecodeError:
-            return out.stdout.strip()
+        return parse_cli_output(out.stdout)
 
     def next_block():
-        height = cli("getblockcount")
+        height = block_height(cli("getblockcount"))
         if args.mine_cmd:
             subprocess.run(args.mine_cmd, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while cli("getblockcount") == height:
-            time.sleep(1)
+        wait_for_height_above(lambda: block_height(cli("getblockcount")), height)
 
     tripwire = cli("getp2mrtripwireinfo")
     if not tripwire["active"]:
