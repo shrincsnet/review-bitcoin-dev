@@ -373,7 +373,12 @@ static_assert(P2MR_ECC_KEY_HYBRID_SECP256K1_SIZE == p521::PUBKEY_SIZE + XOnlyPub
 static_assert(SECP256K1_SCHNORR_SIGNATURE_SIZE + p521::SIGNATURE_SIZE + 1 <= MAX_SCRIPT_ELEMENT_SIZE);
 
 /** Whether scripts of this version follow the rules of BIP 342 tapscript, apart from
- *  those of their signature opcodes and limits listed with the version. */
+ *  those of their signature opcodes and limits listed with the version.
+ *
+ *  Note for external tools (for example PSBT finalizers): for P2MR the leaf version is
+ *  taken from the control block, not fixed to a single value. Such tools should read it
+ *  from there and hash the leaf script with that version, instead of requiring one
+ *  specific control byte, or they will refuse inputs this node accepts. */
 static bool IsTapscriptLike(SigVersion sigversion)
 {
     return sigversion == SigVersion::TAPSCRIPT || sigversion == SigVersion::P2MR_PQC || sigversion == SigVersion::P2MR_ECC;
