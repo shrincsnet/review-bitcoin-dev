@@ -8,6 +8,7 @@
 #include <crypto/p521.h>
 #include <crypto/sha512.h>
 #include <crypto/shrincs.h>
+#include <key.h>
 #include <key_io.h>
 #include <policy/policy.h>
 #include <primitives/transaction.h>
@@ -16,6 +17,7 @@
 #include <script/p2mr.h>
 #include <script/script_error.h>
 #include <script/sigcache.h>
+#include <script/signingprovider.h>
 #include <script/solver.h>
 #include <streams.h>
 #include <test/data/p2mr_hybrid_secp256k1_vectors.json.h>
@@ -284,6 +286,144 @@ BOOST_AUTO_TEST_CASE(tripwire)
     // The marker of a tripped Tripwire is an outpoint of no transaction.
     BOOST_CHECK_EQUAL(GetP2MRTripwireMarker().n, 0U);
     BOOST_CHECK(!GetP2MRTripwireMarker().hash.IsNull());
+}
+
+namespace {
+/** A P2MR output of a single script, with a control block of the given depth (made-up siblings). */
+struct P2MRTestOutput {
+    CScript script_pubkey;
+    std::vector<unsigned char> script;
+    std::vector<unsigned char> control;
+};
+
+P2MRTestOutput MakeP2MROutput(uint8_t leaf_version, const CScript& script, size_t depth)
+{
+    P2MRTestOutput out;
+    out.script.assign(script.begin(), script.end());
+    out.control.push_back(static_cast<unsigned char>(leaf_version | 1));
+    for (size_t i = 0; i < depth; ++i) out.control.insert(out.control.end(), 32, static_cast<unsigned char>(i + 1));
+    const uint256 leaf_hash{ComputeTapleafHash(leaf_version, script)};
+    const auto root{ComputeP2MRMerkleRoot(out.control, leaf_hash)};
+    out.script_pubkey = CScript{} << OP_2 << std::vector<unsigned char>(root.begin(), root.end());
+    return out;
+}
+
+/** The result of spending an output with a one-input transaction with this witness stack. */
+std::optional<std::string> SpendResult(const CScript& script_pubkey, std::vector<std::vector<unsigned char>> stack, script_verify_flags flags)
+{
+    CMutableTransaction mtx;
+    mtx.version = 2;
+    mtx.vin.resize(1);
+    mtx.vin[0].scriptWitness.stack = std::move(stack);
+    mtx.vout.emplace_back(500, CScript{} << OP_TRUE);
+    return ScriptResult(CTransaction{mtx}, CTxOut{1000, script_pubkey}, flags);
+}
+
+/** The result of checking one input of a transaction, with data precomputed over all its inputs. */
+std::optional<std::string> InputResult(const CTransaction& tx, const PrecomputedTransactionData& txdata, const std::vector<CTxOut>& prevouts, unsigned int in, script_verify_flags flags)
+{
+    ScriptError serror;
+    const bool ok{VerifyScript(tx.vin[in].scriptSig, prevouts[in].scriptPubKey, &tx.vin[in].scriptWitness, flags, TransactionSignatureChecker{&tx, in, prevouts[in].nValue, txdata, MissingDataBehavior::ASSERT_FAIL}, &serror)};
+    BOOST_CHECK_EQUAL(ok, serror == SCRIPT_ERR_OK);
+    if (ok) return std::nullopt;
+    return ScriptErrorString(serror);
+}
+} // namespace
+
+BOOST_AUTO_TEST_CASE(control_block_of_another_tree)
+{
+    // The same leaf is the only leaf of one output, and a leaf of a deeper tree in another.
+    // Its tapleaf hash is the program of the first, so a control block that is checked after
+    // folding its branch must not satisfy it.
+    const script_verify_flags flags{CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR};
+    const CScript script{CScript{} << OP_TRUE};
+    const auto deep{MakeP2MROutput(P2MR_LEAF_PQC, script, 5)};
+    const auto single{MakeP2MROutput(P2MR_LEAF_PQC, script, 0)};
+    BOOST_CHECK_EQUAL(deep.control.size(), 161U);
+    BOOST_CHECK_EQUAL(single.control.size(), 1U);
+    BOOST_CHECK(deep.script_pubkey != single.script_pubkey);
+
+    BOOST_CHECK(!SpendResult(deep.script_pubkey, {deep.script, deep.control}, flags));
+    BOOST_CHECK(!SpendResult(single.script_pubkey, {single.script, single.control}, flags));
+    const auto mismatch{ScriptErrorString(SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH)};
+    BOOST_CHECK(SpendResult(single.script_pubkey, {deep.script, deep.control}, flags) == mismatch);
+    BOOST_CHECK(SpendResult(deep.script_pubkey, {single.script, single.control}, flags) == mismatch);
+}
+
+BOOST_AUTO_TEST_CASE(control_byte_of_another_leaf_version)
+{
+    const script_verify_flags flags{CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR};
+    const auto mismatch{ScriptErrorString(SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH)};
+    const CScript script{CScript{} << OP_TRUE};
+    const auto pqc{MakeP2MROutput(P2MR_LEAF_PQC, script, 1)};
+    const auto ecc{MakeP2MROutput(P2MR_LEAF_ECC, script, 1)};
+    BOOST_CHECK(!SpendResult(pqc.script_pubkey, {pqc.script, pqc.control}, flags));
+    BOOST_CHECK(!SpendResult(ecc.script_pubkey, {ecc.script, ecc.control}, flags));
+
+    // A PQC leaf with the control byte of an undefined version (0xc6), and a large item below the script.
+    auto control{pqc.control};
+    control[0] = 0xc7;
+    BOOST_CHECK(SpendResult(pqc.script_pubkey, {std::vector<unsigned char>(936, 1), pqc.script, control}, flags) == mismatch);
+    BOOST_CHECK(SpendResult(pqc.script_pubkey, {pqc.script, control}, flags) == mismatch);
+    // A PQC leaf with the control byte of the ECC version.
+    control[0] = P2MR_LEAF_ECC | 1;
+    BOOST_CHECK(SpendResult(pqc.script_pubkey, {pqc.script, control}, flags) == mismatch);
+    // An ECC leaf with the control byte of the PQC version, and of an undefined version.
+    control[0] = P2MR_LEAF_PQC | 1;
+    BOOST_CHECK(SpendResult(ecc.script_pubkey, {ecc.script, control}, flags) == mismatch);
+    control[0] = 0xc7;
+    BOOST_CHECK(SpendResult(ecc.script_pubkey, {ecc.script, control}, flags) == mismatch);
+}
+
+BOOST_AUTO_TEST_CASE(mixed_p2mr_and_taproot_inputs)
+{
+    const script_verify_flags flags{CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR};
+    const CScript script{CScript{} << OP_TRUE};
+    const auto p2mr{MakeP2MROutput(P2MR_LEAF_PQC, script, 1)};
+
+    // A taproot output whose only leaf is a tapscript (0xc0) leaf.
+    TaprootBuilder builder;
+    builder.Add(0, script, TAPROOT_LEAF_TAPSCRIPT).Finalize(XOnlyPubKey{GenerateRandomKey().GetPubKey()});
+    BOOST_REQUIRE(builder.IsComplete());
+    const CScript taproot_spk{GetScriptForDestination(builder.GetOutput())};
+    const TaprootSpendData spend_data{builder.GetSpendData()};
+    const std::pair<std::vector<unsigned char>, int> leaf_key{p2mr.script, TAPROOT_LEAF_TAPSCRIPT};
+    const auto found{spend_data.scripts.find(leaf_key)};
+    BOOST_REQUIRE(found != spend_data.scripts.end());
+    const std::vector<unsigned char> taproot_control{*found->second.begin()};
+
+    for (const bool p2mr_first : {true, false}) {
+        const unsigned int p2mr_in{p2mr_first ? 0U : 1U};
+        const unsigned int taproot_in{1U - p2mr_in};
+        std::vector<CTxOut> prevouts(2);
+        prevouts[p2mr_in] = CTxOut{1000, p2mr.script_pubkey};
+        prevouts[taproot_in] = CTxOut{2000, taproot_spk};
+        CMutableTransaction mtx;
+        mtx.version = 2;
+        mtx.vin.resize(2);
+        mtx.vin[0].prevout.n = 0;
+        mtx.vin[1].prevout.n = 1;
+        mtx.vout.emplace_back(500, CScript{} << OP_TRUE);
+        mtx.vin[p2mr_in].scriptWitness.stack = {p2mr.script, p2mr.control};
+        mtx.vin[taproot_in].scriptWitness.stack = {p2mr.script, taproot_control};
+
+        for (const bool tamper : {false, true}) {
+            CMutableTransaction changed{mtx};
+            // The control byte of an undefined P2MR leaf version: the P2MR input fails, the other does not.
+            if (tamper) changed.vin[p2mr_in].scriptWitness.stack[1][0] = 0xc7;
+            const CTransaction tx{changed};
+            PrecomputedTransactionData txdata;
+            txdata.Init(tx, std::vector<CTxOut>{prevouts});
+            const auto p2mr_result{InputResult(tx, txdata, prevouts, p2mr_in, flags)};
+            const auto taproot_result{InputResult(tx, txdata, prevouts, taproot_in, flags)};
+            if (tamper) {
+                BOOST_CHECK(p2mr_result == ScriptErrorString(SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH));
+            } else {
+                BOOST_CHECK(!p2mr_result);
+            }
+            BOOST_CHECK(!taproot_result);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
