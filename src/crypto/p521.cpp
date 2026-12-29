@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 
 namespace p521 {
@@ -450,6 +451,24 @@ Element TaggedChallenge(Bytes r, Bytes pubkey, Bytes message)
 }
 
 } // namespace
+
+// Test-only hooks: they let unit tests look at values that are otherwise internal.
+
+/** The Y coordinate of the point LiftX returns for a 66-byte X coordinate, if there is one. */
+std::optional<std::vector<unsigned char>> LiftXYForTest(std::span<const unsigned char> x_bytes)
+{
+    if (x_bytes.size() != ELEMENT_SIZE) return std::nullopt;
+    const auto point{LiftX(x_bytes)};
+    if (!point) return std::nullopt;
+    const Element y{FeToBytes(point->y)};
+    return std::vector<unsigned char>(y.begin(), y.end());
+}
+
+/** The order of the group, as big-endian bytes. */
+std::vector<unsigned char> CurveOrderForTest()
+{
+    return std::vector<unsigned char>(CURVE_N.begin(), CURVE_N.end());
+}
 
 bool IsValidPubKey(Bytes pubkey)
 {
