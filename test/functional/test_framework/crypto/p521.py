@@ -10,6 +10,8 @@ WARNING: This code is slow, uses bad randomness, does not properly protect
 keys, and is trivially vulnerable to side channel attacks. Do not use for
 anything but tests."""
 import hashlib
+import json
+import os
 import unittest
 
 # Curve parameters, from SEC 2 section 2.6.1.
@@ -154,3 +156,62 @@ class TestFrameworkP521(unittest.TestCase):
                 bad = bytearray(sig)
                 bad[pos] ^= 1
                 self.assertFalse(verify_schnorr(pubkey, bytes(bad), msg))
+
+    def test_known_answer(self):
+        # The first stored vector: secret key 1, a 32-byte message, default aux.
+        # Fixes the exact output of the signer, including its 1024-bit nonce.
+        seckey = (1).to_bytes(ELEMENT_SIZE, 'big')
+        pubkey = bytes.fromhex("00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66")
+        msg = bytes.fromhex("8b88b43905a9709b2866ba9d1360f5455357966d7b37bfe25d40d5b6b52f1454")
+        expected = bytes.fromhex("01c69a48c43c52bfddb33b32cb5a87b507de5b33f8c8c6af72f3feb0794464979e63241c9e82c8f1fb99e21121ba66d5868a812e8df5cb0001224d0ae118d25442f000efdbdd3d58d2d3b488254bddb7e448c2f2e63ef44e4abc039728315a3332b3ca710d5e7486a8f367d04a2eb52605d93abd3a07316c5c66dabd1c9ac70cdee22762")
+        self.assertEqual(compute_xonly_pubkey(seckey)[0], pubkey)
+        self.assertEqual(sign_schnorr(seckey, msg), expected)
+        self.assertTrue(verify_schnorr(pubkey, expected, msg))
+
+    def test_nonce_binds_message(self):
+        seckey, _ = generate_key(b'\x00')
+        sig1 = sign_schnorr(seckey, b'message one')
+        sig2 = sign_schnorr(seckey, b'message two')
+        self.assertNotEqual(sig1[:ELEMENT_SIZE], sig2[:ELEMENT_SIZE])
+        self.assertNotEqual(sig1, sig2)
+
+    def test_vectors(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'src', 'test', 'data', 'p521_schnorr_vectors.json')
+        if not os.path.exists(path):
+            self.skipTest("vector file not found")
+        with open(path, encoding='utf-8') as f:
+            vectors = json.load(f)
+        self.assertEqual(len(vectors), 64)
+        for vec in vectors:
+            result = verify_schnorr(bytes.fromhex(vec['pubkey']), bytes.fromhex(vec['sig']), bytes.fromhex(vec['msg']))
+            self.assertEqual(result, vec['valid'], vec['comment'])
+
+    def test_lift_x(self):
+        # A valid x: the generator, with an even Y coordinate.
+        self.assertEqual(lift_x(GX), (GX, GY if GY % 2 == 0 else P - GY))
+        point = lift_x(0)
+        self.assertIsNotNone(point)
+        self.assertEqual(point[1] % 2, 0)
+        # x = p is out of range, although x reduced modulo p is on the curve.
+        self.assertIsNone(lift_x(P))
+        self.assertIsNone(lift_x(P + GX))
+        # An x whose right-hand side is not a square has no point.
+        found = False
+        for x in range(1, 100):
+            c = (x**3 - 3 * x + B) % P
+            if pow(c, (P - 1) // 2, P) == P - 1:
+                self.assertIsNone(lift_x(x))
+                found = True
+                break
+        self.assertTrue(found)
+
+    def test_generate_key_width(self):
+        # Derived secrets must use the whole range: with 24 seeds, one of them
+        # is above 2^520 unless the derivation is narrower than the order.
+        widest = 0
+        for i in range(24):
+            seckey, pubkey = generate_key(bytes([i]))
+            d = int.from_bytes(seckey, 'big')
+            self.assertTrue(0 < d < ORDER)
+            widest = max(widest, d)
+        self.assertGreater(widest, 2**520)
