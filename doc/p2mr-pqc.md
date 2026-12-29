@@ -48,7 +48,9 @@ The witness is that of a Taproot script path spend:
     <stack element> ... <script> <control block> [annex]
 
 - There must be at least two elements. If there are three or more and the last
-  one starts with `0x50`, it is the annex.
+  one starts with `0x50`, it is the annex. The whole first byte is compared: a last
+  element starting with `0x51` is never an annex. With two elements it is the control
+  block of a tree of a single leaf at leaf version `0x50`.
 - The control block is `1 + 32m` bytes, for `0 <= m <= 128`: one byte, then the
   Merkle branch. The lowest bit of the first byte must be 1. The other seven bits
   are the leaf version.
