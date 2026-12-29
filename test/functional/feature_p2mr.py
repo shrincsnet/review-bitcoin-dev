@@ -7,8 +7,10 @@
 Nodes 0 and 1 activate P2MR at a height, with a Tripwire key that the test has
 the secret key of. Node 2 never activates it: it must follow the same chain.
 
-Every spend is checked twice: against the mempool of node 0, which applies the
-standardness rules, and in a block, which applies the consensus rules alone.
+The spends of test_cases are checked twice: against the mempool of node 0, which
+applies the standardness rules, and in a block, which applies the consensus rules
+alone. The spends of test_tripwire are mined directly: they test the consensus
+rules of the Tripwire, not standardness.
 
 With TEST_DUMP_DIR set, the spends are also written to
 $TEST_DUMP_DIR/p2mr_script_vectors.json, the input of the p2mr_tests unit test.
@@ -415,6 +417,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("P-521", "ecc_p521", ecc(), ecc=True),
             Case("P-521, SIGHASH_ALL", "ecc_p521", ecc(hash_type=ALL), ecc=True),
             Case("P-521, SIGHASH_NONE|ANYONECANPAY", "ecc_p521", ecc(hash_type=SIGHASH_NONE | SIGHASH_ANYONECANPAY), ecc=True),
+            Case("P-521, with an annex", "ecc_p521", ecc(), nonstandard=NONSTD_WITNESS, annex=b"\x50annex", ecc=True),
             Case("P-521, 2 of 2", "ecc_2of2", lambda s: ecc(e2)(s) + ecc()(s), ecc=True),
             Case("P-521, 2 of 2, signatures swapped", "ecc_2of2", lambda s: ecc()(s) + ecc(e2)(s), ERR_P521, ecc=True),
             Case("P-521, signature changed", "ecc_p521", changed(ecc(), lambda sig: flip(sig, 70)), ERR_P521, ecc=True),
