@@ -214,6 +214,43 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
     BOOST_CHECK_GE(valid, 4U);
 }
 
+// A spend that breaks the P2MR rules is still valid in the block before P2MRHeight,
+// and invalid in the block at P2MRHeight.
+BOOST_AUTO_TEST_CASE(activation_boundary)
+{
+    m_node.args->ForceSetArg("-testactivationheight", "p2mr@120");
+    const auto params{CreateChainParams(*m_node.args, ChainType::REGTEST)};
+    const int activation{params->GetConsensus().P2MRHeight};
+    BOOST_REQUIRE_EQUAL(activation, 120);
+
+    // The script flags of a block at a height, as the activation height decides them.
+    const auto flags_at = [&](int height) {
+        return height >= activation ? (CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR) : CONSENSUS_FLAGS;
+    };
+
+    const UniValue vectors{read_json(json_tests::p2mr_script_vectors)};
+    size_t violating{0};
+    for (const UniValue& vec : vectors.getValues()) {
+        const auto error{OptionalString(vec["error"])};
+        if (!error) continue;
+        const std::string comment{vec["comment"].get_str()};
+        CMutableTransaction mtx;
+        BOOST_REQUIRE_MESSAGE(DecodeHexTx(mtx, vec["tx"].get_str()), comment);
+        const CTransaction tx{mtx};
+        CTxOut prevout;
+        SpanReader{ParseHex(vec["prevout"].get_str())} >> prevout;
+        ++violating;
+
+        // The block before activation: anyone can spend the output.
+        BOOST_CHECK_MESSAGE(!ScriptResult(tx, prevout, flags_at(activation - 1)), comment);
+        // The block at activation: the rules apply and the spend fails.
+        BOOST_CHECK_MESSAGE(ScriptResult(tx, prevout, flags_at(activation)) == error, comment);
+        // And in every block after it.
+        BOOST_CHECK_MESSAGE(ScriptResult(tx, prevout, flags_at(activation + 1)) == error, comment);
+    }
+    BOOST_CHECK_GE(violating, 20U);
+}
+
 BOOST_AUTO_TEST_CASE(p521_signature_cache_entry)
 {
     // A P-521 signature in a hybrid signature signs more than the signature message, so
