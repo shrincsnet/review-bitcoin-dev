@@ -165,10 +165,10 @@ class P2MRTest(BitcoinTestFramework):
         self.wallet.sendrawtransaction(from_node=self.nodes[0], tx_hex=tx.serialize().hex())
         return [(COutPoint(tx.txid_int, 1 + i), tx.vout[1 + i]) for i in range(len(scripts))]
 
-    def spend(self, outpoint, spent, leaf, case):
-        """Build the transaction of a Case."""
+    def spend(self, outpoint, spent, leaf, case, version=2):
+        """Build the transaction of a Case, at the given transaction version."""
         tx = CTransaction()
-        tx.version = 2
+        tx.version = version
         tx.vin = [CTxIn(outpoint, nSequence=0xfffffffd)]
         tx.vout = [CTxOut(AMOUNT - FEE, self.wallet.get_output_script())]
         stack = case.stack(Signer(tx, spent, leaf, case.annex))
