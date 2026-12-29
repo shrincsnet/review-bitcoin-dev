@@ -78,6 +78,8 @@ class ShrincsKey:
     """A SHRINCS key pair with its signing state, the number of stateful signatures made."""
 
     def __init__(self, seed, *, balanced=False, depth=8):
+        if depth < 1:
+            raise ValueError("FXMSS trees of depth zero are not allowed")
         self.structure = bytes([int(balanced), depth])
         result = shrincs.shrincs_keygen(hashlib.sha384(seed).digest(), self.structure)
         assert isinstance(result, tuple)
