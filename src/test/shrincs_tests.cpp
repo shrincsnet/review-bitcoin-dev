@@ -12,6 +12,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(shrincs_tests, BasicTestingSetup)
@@ -32,6 +33,8 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
         const bool expected{vec["valid"].get_bool()};
         BOOST_CHECK_MESSAGE(shrincs::Verify(msg, sig, ctx, pubkey) == expected, vec["comment"].get_str());
         if (!expected) continue;
+        // Fail cleanly, rather than reading or trimming an empty signature.
+        BOOST_REQUIRE_MESSAGE(!sig.empty(), vec["comment"].get_str() << ": valid vector has an empty or malformed signature");
         ++valid;
         stateless += sig.size() == shrincs::STATELESS_SIGNATURE_SIZE;
         BOOST_CHECK(sig.size() == shrincs::STATELESS_SIGNATURE_SIZE ||
@@ -45,6 +48,22 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
             auto bad{sig};
             bad[pos] ^= 1 << (pos % 8);
             BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, bad, ctx, pubkey), vec["comment"].get_str() << ", signature byte " << pos);
+        }
+        // The stateful signature carries a two-byte big-endian grinding counter
+        // after the indicator, the randomizer and the leaf index. Changing any
+        // of its bits, including the top one, must change the verdict.
+        if (sig.size() != shrincs::STATELESS_SIGNATURE_SIZE) {
+            const size_t leaf_depth{size_t{255} - sig[0]};
+            const size_t leaf_index_size{(std::min<size_t>(leaf_depth, 64) + 7) / 8};
+            const size_t counter_pos{1 + 16 + leaf_index_size};
+            BOOST_REQUIRE_LT(counter_pos + 1, sig.size());
+            auto top_bit{sig};
+            top_bit[counter_pos] ^= 0x80;
+            BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, top_bit, ctx, pubkey), vec["comment"].get_str() << ", counter bit 15");
+            auto all_bits{sig};
+            all_bits[counter_pos] ^= 0xff;
+            all_bits[counter_pos + 1] ^= 0xff;
+            BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, all_bits, ctx, pubkey), vec["comment"].get_str() << ", counter inverted");
         }
         for (size_t pos = 0; pos < pubkey.size(); ++pos) {
             auto bad{pubkey};
@@ -87,6 +106,10 @@ BOOST_AUTO_TEST_CASE(malformed_input)
             BOOST_CHECK(!shrincs::Verify(msg, sig, {}, pubkey));
         }
     }
+    // An empty signature, and hex that does not decode, are rejected.
+    BOOST_CHECK(ParseHex("not hex").empty());
+    BOOST_CHECK(!shrincs::Verify(msg, ParseHex(""), {}, pubkey));
+    BOOST_CHECK(!shrincs::Verify(msg, ParseHex("not hex"), {}, pubkey));
     // A context that is too long is rejected.
     BOOST_CHECK(!shrincs::Verify(msg, std::vector<unsigned char>(548), std::vector<unsigned char>(256), pubkey));
 }
