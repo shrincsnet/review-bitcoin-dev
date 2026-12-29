@@ -263,7 +263,7 @@ class P2MRTest(BitcoinTestFramework):
             ("unknown_leaf_version", CScript([OP_0]), 0xc6),
         ])
         # A tree of depth zero: anyone can spend it.
-        self.single = p2mr_construct([("only", CScript([k_shrincs1, OP_CHECKSIG]), pqc)])
+        self.single = p2mr_construct([("only", CScript([k_shrincs1, OP_CHECKSIG]), pqc)], allow_single_leaf=True)
 
     def make_cases(self):
         s1, s2 = self.shrincs1, self.shrincs2
