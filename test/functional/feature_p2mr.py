@@ -334,6 +334,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid, stateless: the largest signature", "pqc_hybrid", hybrid(stateless=True)),
             Case("hybrid, P-521 signature changed", "pqc_hybrid", changed(hybrid(), lambda sig: flip(sig, 100)), ERR_P521),
             Case("hybrid, SHRINCS signature changed", "pqc_hybrid", changed(hybrid(), lambda sig: flip(sig, 200)), ERR_SHRINCS),
+            Case("hybrid, P-521 signature of another key, valid SHRINCS signature", "pqc_hybrid", lambda s: [sign_pqc_hybrid(s2, e2, s.sighash(ALL, HY), ALL)], ERR_P521),
             Case("hybrid, SHRINCS signature does not cover the P-521 one", "pqc_hybrid", lambda s: [p521.sign_schnorr(e1, s.sighash(ALL, HY)) + s2.sign(s.sighash(ALL, HY)) + b"\x01"], ERR_SHRINCS),
             Case("hybrid, another valid P-521 signature in place", "pqc_hybrid", lambda s: [p521.sign_schnorr(e1, s.sighash(ALL, HY), aux=bytes([1]) * 32) + hybrid_parts(s)[1] + b"\x01"], ERR_SHRINCS),
             Case("hybrid, signatures in the other order", "pqc_hybrid", lambda s: [hybrid_parts(s)[1] + hybrid_parts(s)[0] + b"\x01"], ERR_P521),
