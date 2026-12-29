@@ -7,6 +7,7 @@
 from decimal import Decimal, getcontext
 
 from test_framework.messages import SEQUENCE_FINAL
+from test_framework.segwit_addr import encode_segwit_address
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
@@ -453,6 +454,30 @@ class SendallTest(BitcoinTestFramework):
         txid = self.wallet.sendall(recipients=[self.remainder_target], inputs=utxos)["txid"]
         assert_equal(self.wallet.gettransaction(txid=txid, verbose=True)["decoded"]["locktime"], 0)
 
+    @cleanup
+    def sendall_uppercase_bech32_recipients(self):
+        self.log.info("Test sendall with uppercase bech32 and P2MR recipients without an amount")
+        pre_sendall_balance = self.add_utxos([10, 11])
+        upper_target = self.remainder_target.upper()
+        assert upper_target != self.remainder_target
+        tx_from_wallet = self.test_sendall_success(sendall_args=[upper_target])
+        self.assert_tx_has_outputs(tx_from_wallet,
+            expected_outputs=[
+                {"address": self.remainder_target, "value": pre_sendall_balance + tx_from_wallet["fee"]}
+            ]
+        )
+        self.assert_balance_swept_completely(tx_from_wallet, pre_sendall_balance)
+
+        pre_sendall_balance = self.add_utxos([10, 11])
+        p2mr_addr = encode_segwit_address("bcrt", 2, bytes([1]) * 32)
+        tx_from_wallet = self.test_sendall_success(sendall_args=[p2mr_addr.upper()])
+        self.assert_tx_has_outputs(tx_from_wallet,
+            expected_outputs=[
+                {"address": p2mr_addr, "value": pre_sendall_balance + tx_from_wallet["fee"]}
+            ]
+        )
+        self.assert_balance_swept_completely(tx_from_wallet, pre_sendall_balance)
+
     # This tests needs to be the last one otherwise @cleanup will fail with "Transaction too large" error
     def sendall_fails_with_transaction_too_large(self):
         self.log.info("Test that sendall fails if resulting transaction is too large")
@@ -545,6 +570,9 @@ class SendallTest(BitcoinTestFramework):
 
         # Sendall does ancestor aware funding when spending an unconfirmed UTXO
         self.sendall_does_ancestor_aware_funding()
+
+        # Sendall accepts uppercase bech32/bech32m recipients without an amount
+        self.sendall_uppercase_bech32_recipients()
 
         # Sendall fails when many inputs result to too large transaction
         self.sendall_fails_with_transaction_too_large()
