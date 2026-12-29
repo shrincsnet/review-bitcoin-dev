@@ -205,6 +205,8 @@ class P2MRTest(BitcoinTestFramework):
         self.p521_seckey1, self.p521_pubkey1 = p521.generate_key(b"one")
         self.p521_seckey2, self.p521_pubkey2 = p521.generate_key(b"two")
         self.shrincs3 = ShrincsKey(b"three", depth=60)
+        # Only ever signs as a hybrid key at its first leaf, which gives the smallest signature.
+        self.shrincs4 = ShrincsKey(b"four", depth=60)
         self.secp_seckey1, self.secp_pubkey1 = generate_secp256k1_key(b"one")
         self.secp_seckey2, self.secp_pubkey2 = generate_secp256k1_key(b"two")
 
@@ -213,6 +215,7 @@ class P2MRTest(BitcoinTestFramework):
         k_shrincs2 = pqc_shrincs_pubkey(self.shrincs2)
         k_hybrid = pqc_hybrid_pubkey(self.shrincs2, self.p521_pubkey1)
         k_hybrid3 = pqc_hybrid_secp256k1_pubkey(self.shrincs3, self.p521_pubkey1, self.secp_pubkey1)
+        k_hybrid_min = pqc_hybrid_pubkey(self.shrincs4, self.p521_pubkey1)
         # A secp256k1 X coordinate that is not on the curve: it is not below the field size.
         bad_secp = b"\xff" * 32
         k_hybrid3_bad_secp = pqc_hybrid_secp256k1_pubkey(self.shrincs3, self.p521_pubkey1, bad_secp)
@@ -261,6 +264,11 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_true", CScript([OP_TRUE]), ecc),
             ("tapscript", CScript([OP_0]), 0xc0),
             ("unknown_leaf_version", CScript([OP_0]), 0xc6),
+            # The extreme undefined versions. Control bytes: 0x01, 0x51 and 0xff.
+            ("leaf_version_00", CScript([OP_0]), 0x00),
+            ("leaf_version_50", CScript([OP_0]), 0x50),
+            ("leaf_version_fe", CScript([OP_0]), 0xfe),
+            ("pqc_hybrid_min", CScript([k_hybrid_min, OP_CHECKSIG]), pqc),
         ])
         # A tree of depth zero: anyone can spend it.
         self.single = p2mr_construct([("only", CScript([k_shrincs1, OP_CHECKSIG]), pqc)])
@@ -302,6 +310,33 @@ class P2MRTest(BitcoinTestFramework):
         def hybrid_parts(s):
             sig = hybrid()(s)[0]
             return sig[:p521.SIGNATURE_SIZE], sig[p521.SIGNATURE_SIZE:-1]
+
+        s4 = self.shrincs4
+
+        def shrincs_at(counter, stateless):
+            """A signature of the balanced key s2 as if it had signed `counter` times.
+
+            The balanced tree has 32 stateful leaves: counter 31 is the last stateful
+            signature, and counter 32 falls back to the larger stateless one."""
+            def stack(s):
+                saved = s2.counter
+                s2.counter = counter
+                try:
+                    sig = shrincs(s2)(s)
+                finally:
+                    s2.counter = saved
+                assert_equal(len(sig[0]) > 1000, stateless)
+                return sig
+            return stack
+
+        def hybrid_minimum(drop=0):
+            """A hybrid signature with the SHRINCS key at its first leaf: 681 bytes, less `drop` bytes."""
+            def stack(s):
+                s4.counter = 0
+                sig = sign_pqc_hybrid(s4, e1, s.sighash(ALL, HY), ALL)
+                assert_equal(len(sig), 681)
+                return [sig[:len(sig) - 1 - drop] + sig[-1:]]
+            return stack
 
         cases = [
             # The PQC leaf version, SHRINCS keys.
@@ -411,6 +446,18 @@ class P2MRTest(BitcoinTestFramework):
             Case("push of 6001 bytes", "pqc_long_push", lambda s: [], ERR_PUSH_SIZE),
             Case("OP_CHECKMULTISIG", "pqc_checkmultisig", lambda s: [], ERR_CHECKMULTISIG),
             Case("OP_SUCCESS", "pqc_op_success", lambda s: [], nonstandard=NONSTD_OP_SUCCESS),
+            # The PQC leaf version, size and counter boundaries.
+            Case("SHRINCS, balanced tree, last stateful signature (counter 31)", "pqc_shrincs2", shrincs_at(31, False)),
+            Case("SHRINCS, balanced tree, out of leaves (counter 32): stateless signature", "pqc_shrincs2", shrincs_at(32, True)),
+            Case("hybrid, smallest signature: 681 bytes", "pqc_hybrid_min", hybrid_minimum()),
+            Case("hybrid, signature one byte below the smallest: 680 bytes", "pqc_hybrid_min", hybrid_minimum(drop=1), ERR_SIG_SIZE),
+            # Leaf versions that are not defined: anyone can spend them, but the mempool refuses it.
+            Case("leaf version 0x00, control byte 0x01", "leaf_version_00", lambda s: [], nonstandard=NONSTD_LEAF_VERSION),
+            Case("leaf version 0x50, control byte 0x51", "leaf_version_50", lambda s: [], nonstandard=NONSTD_LEAF_VERSION),
+            # The annex tag is on the last witness element, not on the control byte.
+            Case("leaf version 0x50, with an annex", "leaf_version_50", lambda s: [], nonstandard=NONSTD_WITNESS, annex=b"\x50annex"),
+            Case("leaf version 0x50, control byte of version 0x00", "leaf_version_50", lambda s: [], ERR_MISMATCH, control=lambda c: b"\x01" + c[1:]),
+            Case("leaf version 0xfe, control byte 0xff", "leaf_version_fe", lambda s: [], nonstandard=NONSTD_LEAF_VERSION),
             # The ECC leaf version.
             Case("P-521", "ecc_p521", ecc(), ecc=True),
             Case("P-521, SIGHASH_ALL", "ecc_p521", ecc(hash_type=ALL), ecc=True),
