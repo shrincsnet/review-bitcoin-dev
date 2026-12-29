@@ -267,6 +267,13 @@ bool IsZero(Fe a)
     return acc == 0;
 }
 
+/**
+ * Whether the canonical value of a is odd. Parity is always read after
+ * Normalize(), never from raw limbs, so that small values (whose raw
+ * representation may differ from the canonical one) agree with the parity of
+ * the canonical SEC1 encoding. Other implementations must follow the same rule,
+ * including when choosing the even-y root in LiftX.
+ */
 bool IsOdd(Fe a)
 {
     Normalize(a);
