@@ -102,6 +102,7 @@ ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty
 ERR_CHECKMULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_ECC_DISABLED = "The ECC leaf version of P2MR is disabled"
 ERR_NULLFAIL = "Signature must be zero for failed CHECK(MULTI)SIG operation"
+ERR_VALIDATION_WEIGHT = "Too much signature validation relative to witness weight"
 
 NONSTD_PUBKEY = "Public key version reserved for soft-fork upgrades"
 NONSTD_LEAF_VERSION = "Taproot version reserved for soft-fork upgrades"
@@ -255,6 +256,15 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_97_byte_key", CScript([e_hybrid1[:-1], OP_CHECKSIG]), ecc),
             ("ecc_99_byte_key", CScript([e_hybrid1 + b"\x00", OP_CHECKSIG]), ecc),
             ("ecc_unknown_key", CScript([bytes(32), OP_CHECKSIG]), ecc),
+            # Two checks with the smallest keys: the second one runs out of validation weight.
+            ("ecc_1_byte_key", CScript([b"\x01", OP_CHECKSIGVERIFY, b"\x01", OP_CHECKSIG]), ecc),
+            ("ecc_2_byte_key", CScript([bytes(2), OP_CHECKSIGVERIFY, bytes(2), OP_CHECKSIG]), ecc),
+            ("ecc_60_byte_key", CScript([bytes(60), OP_CHECKSIG]), ecc),
+            ("ecc_65_byte_key", CScript([bytes(65), OP_CHECKSIG]), ecc),
+            ("ecc_67_byte_key", CScript([bytes(67), OP_CHECKSIG]), ecc),
+            ("ecc_80_byte_key", CScript([bytes(80), OP_CHECKSIG]), ecc),
+            ("ecc_115_byte_key", CScript([bytes(115), OP_CHECKSIG]), ecc),
+            ("ecc_147_byte_key", CScript([bytes(147), OP_CHECKSIG]), ecc),
             ("ecc_shrincs_key", CScript([k_shrincs1, OP_CHECKSIG]), ecc),
             ("ecc_empty_key", CScript([b"", OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_drop", CScript([OP_DROP, OP_TRUE]), ecc),
@@ -302,6 +312,17 @@ class P2MRTest(BitcoinTestFramework):
         def hybrid_parts(s):
             sig = hybrid()(s)[0]
             return sig[:p521.SIGNATURE_SIZE], sig[p521.SIGNATURE_SIZE:-1]
+
+        # ECC leaf keys of a size that is not a known type: any size but 66 and 98.
+        ecc_key_size_cases = []
+        for size in (60, 65, 67, 80, 115, 147):
+            ecc_key_size_cases += [
+                Case(f"ECC leaf, key of {size} bytes", f"ecc_{size}_byte_key", lambda s: [b"\x01"], nonstandard=NONSTD_PUBKEY, ecc=True),
+                Case(f"ECC leaf, key of {size} bytes, empty signature", f"ecc_{size}_byte_key", lambda s: [b""], ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY, ecc=True),
+            ]
+        for size in (1, 2):
+            ecc_key_size_cases.append(
+                Case(f"ECC leaf, two checks with a key of {size} bytes", f"ecc_{size}_byte_key", lambda s: [b"\x01", b"\x01"], ERR_VALIDATION_WEIGHT, nonstandard=NONSTD_PUBKEY, ecc=True))
 
         cases = [
             # The PQC leaf version, SHRINCS keys.
@@ -425,6 +446,8 @@ class P2MRTest(BitcoinTestFramework):
             Case("P-521, signature of 134 bytes", "ecc_p521", changed(ecc(hash_type=ALL), lambda sig: sig + b"\x01"), ERR_SIG_SIZE, ecc=True),
             Case("P-521, signed as for a P-521+secp256k1 key", "ecc_p521", lambda s: [sign_ecc(e1, s.sighash(0, EH))], ERR_P521, ecc=True),
             Case("P-521, P-521+secp256k1 signature", "ecc_p521", ecc_hybrid(key_version=0), ERR_SIG_SIZE, ecc=True),
+            # The ECC leaf version, keys of other sizes.
+            *ecc_key_size_cases,
             # The ECC leaf version, P-521+secp256k1 keys (98 bytes).
             Case("P-521+secp256k1", "ecc_hybrid", ecc_hybrid(), ecc=True),
             Case("P-521+secp256k1, SIGHASH_ALL", "ecc_hybrid", ecc_hybrid(hash_type=ALL), ecc=True),
