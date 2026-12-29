@@ -75,7 +75,13 @@ def p2mr_sighash(tx, spent_utxos, hash_type, input_index, leaf, *, key_version=0
 
 
 class ShrincsKey:
-    """A SHRINCS key pair with its signing state, the number of stateful signatures made."""
+    """A SHRINCS key pair with its signing state.
+
+    counter is the leaf position that the next default sign() call will ask for.
+    Every sign() call without stateless=True advances it by one, before the
+    signing path is chosen. A call that finds no usable leaf and falls back to
+    stateless signing still advances it, so counter is not a count of stateful
+    signatures. Calls with stateless=True leave it unchanged."""
 
     def __init__(self, seed, *, balanced=False, depth=8):
         self.structure = bytes([int(balanced), depth])
@@ -85,7 +91,10 @@ class ShrincsKey:
         self.counter = 0
 
     def sign(self, msg, *, stateless=False):
-        """Sign msg with an empty context, statefully unless asked or out of leaves."""
+        """Sign msg with an empty context, statefully unless asked or out of leaves.
+
+        Unless stateless is set, the counter advances by one on every call, even
+        when the signer then falls back to a stateless signature."""
         counter = None
         if not stateless:
             counter = self.counter
