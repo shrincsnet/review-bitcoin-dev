@@ -261,6 +261,7 @@ void WriteContext(CSHA256& hasher, Bytes ctx)
 
 bool slh_dsa_verify(const Hasher& hasher, Bytes sf_root, Bytes message, Bytes signature, Bytes ctx, Bytes pk_seed, Bytes sl_root)
 {
+    if (pk_seed.size() != N || sl_root.size() != N) return false;
     if (signature.size() != SPHX_SIGNATURE_SIZE) return false;
     const Bytes R{signature.first(N)};
     const Bytes fors_signature{signature.subspan(N, FORS_SIGNATURE_SIZE)};
