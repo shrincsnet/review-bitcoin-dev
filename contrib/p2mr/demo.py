@@ -73,12 +73,17 @@ def main():
         except json.JSONDecodeError:
             return out.stdout.strip()
 
-    def next_block():
-        height = cli("getblockcount")
+    def next_block(height):
+        # Wait for the tip to go above `height`, which the caller read before
+        # broadcasting the transactions it waits for.
         if args.mine_cmd:
             subprocess.run(args.mine_cmd, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while cli("getblockcount") == height:
+        while cli("getblockcount") <= height:
             time.sleep(1)
+
+    chain = cli("getblockchaininfo")["chain"]
+    if chain not in ("regtest", "signet"):
+        sys.exit(f"Refusing to run on chain '{chain}': this demo uses publicly known test keys and is only for regtest or signet")
 
     tripwire = cli("getp2mrtripwireinfo")
     if not tripwire["active"]:
@@ -113,6 +118,7 @@ def main():
         del signers["p521_secp256k1"]
 
     # One payment per leaf to spend through.
+    height = cli("getblockcount")
     outpoints = []
     for _ in signers:
         txid = cli("sendtoaddress", address, f"{AMOUNT / 100_000_000:.8f}")
@@ -121,11 +127,12 @@ def main():
         outpoints.append(COutPoint(int(txid, 16), n))
         print(f"Paid {AMOUNT} sat to it in {txid}")
     print("Waiting for a block")
-    next_block()
+    next_block(height)
 
     spent = CTxOut(AMOUNT, tree.scriptPubKey)
     back = bytes.fromhex(cli("getaddressinfo", cli("getnewaddress"))["scriptPubKey"])
     txids = []
+    height = cli("getblockcount")
     for (name, signer), outpoint in zip(signers.items(), outpoints):
         leaf = tree.leaves[name]
         tx = CTransaction()
@@ -139,10 +146,11 @@ def main():
         txids.append(txid)
         print(f"Spent through the {name} leaf in {txid}: a {len(sig)}-byte signature, {tx.get_vsize()} vbytes")
     print("Waiting for a block")
-    next_block()
+    next_block(height)
     for txid in txids:
         confirmations = cli("gettransaction", txid)["confirmations"]
-        assert confirmations >= 1, f"{txid} is not in a block"
+        if confirmations < 1:
+            sys.exit(f"{txid} is not in a block")
     print(f"All {len(txids)} spends are in a block")
 
 

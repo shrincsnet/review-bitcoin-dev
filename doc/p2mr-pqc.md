@@ -255,6 +255,9 @@ functional test framework:
 
     contrib/p2mr/demo.py --cli="build/bin/bitcoin-cli -datadir=<dir>"
 
+The keys are derived from fixed strings, so the script exits with an error unless
+the node is on regtest or signet.
+
 ## Test vectors for other implementations
 
 `src/test/data/p2mr_hybrid_secp256k1_vectors.json` has spends of both secp256k1
