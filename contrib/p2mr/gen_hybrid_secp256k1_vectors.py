@@ -133,11 +133,14 @@ def main():
         })
         vectors.append(vector)
 
-    def chained(sighash, *, secp_msg=None, p521_msg=None, shrincs_msg=None, pqc=True):
+    def chained(sighash, *, secp_msg=None, p521_msg=None, shrincs_msg=None, pqc=True, corrupt_secp=False):
         """The parts of a signature by the chained rule, unless a message is given."""
         parts = {}
         parts["secp256k1_msg"] = sighash if secp_msg is None else secp_msg
         parts["secp256k1_sig"] = sign_secp256k1(secp_seckey, parts["secp256k1_msg"])
+        if corrupt_secp:
+            # Flip one bit of a valid signature; the later parts still sign the corrupted bytes.
+            parts["secp256k1_sig"] = bytes([parts["secp256k1_sig"][0] ^ 1]) + parts["secp256k1_sig"][1:]
         parts["p521_msg"] = sighash + parts["secp256k1_sig"] if p521_msg is None else p521_msg(parts)
         parts["p521_sig"] = p521.sign_schnorr(p521_seckey, parts["p521_msg"])
         if pqc:
@@ -161,6 +164,14 @@ def main():
     sighash0 = p2mr_sighash(tx0, [spent], SIGHASH_DEFAULT, 0, tree.leaves["ecc"], key_version=0)
     add("invalid: ECC 98-byte key, signed with key_version 0", "ecc", SIGHASH_DEFAULT,
         lambda m: chained(sighash0, pqc=False), ERR_SECP256K1)
+    # Only the secp256k1 part fails: the P-521 and SHRINCS parts are valid over the signature that is in the witness.
+    add("invalid: PQC 0x07, only the secp256k1 signature fails (signs another message)", "pqc", SIGHASH_ALL,
+        lambda m: chained(m, secp_msg=bytes([m[0] ^ 1]) + m[1:]), ERR_SECP256K1)
+    add("invalid: PQC 0x07, only the secp256k1 signature fails (one bit of a valid signature flipped)", "pqc", SIGHASH_ALL,
+        lambda m: chained(m, corrupt_secp=True), ERR_SECP256K1)
+    # Both P-521 and SHRINCS fail: the P-521 error comes first.
+    add("invalid: PQC 0x07, P-521 and SHRINCS both fail", "pqc", SIGHASH_ALL,
+        lambda m: chained(m, p521_msg=lambda p: m, shrincs_msg=lambda p: m + p["p521_sig"]), ERR_P521)
 
     out = {
         "comment": "P2MR secp256k1 hybrid key types, see doc/p2mr-pqc.md. Written by contrib/p2mr/gen_hybrid_secp256k1_vectors.py. "
