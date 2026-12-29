@@ -10,6 +10,7 @@
 #include <node/utxo_snapshot.h>
 #include <random.h>
 #include <rpc/blockchain.h>
+#include <streams.h>
 #include <sync.h>
 #include <test/util/chainstate.h>
 #include <test/util/common.h>
@@ -115,6 +116,21 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager, TestChain100Setup)
 
     // Let scheduler events finish running to avoid accessing memory that is going to be unloaded
     m_node.validation_signals->SyncWithValidationInterfaceQueue();
+}
+
+//! A node whose network magic is not a built-in network (e.g. a custom signet)
+//! must get a normal serialization failure, not an empty-optional access.
+BOOST_AUTO_TEST_CASE(snapshot_metadata_unknown_node_network)
+{
+    // The snapshot header carries a recognized built-in magic (regtest).
+    SnapshotMetadata writer{Params().MessageStart()};
+    DataStream stream{};
+    stream << writer;
+
+    // The reading node uses a magic that maps to no built-in network.
+    const MessageStartChars custom_magic{{0x01, 0x02, 0x03, 0x04}};
+    SnapshotMetadata reader{custom_magic};
+    BOOST_CHECK_THROW(stream >> reader, std::ios_base::failure);
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_delete_chainstate_no_mempool, ChainTestingSetup)
