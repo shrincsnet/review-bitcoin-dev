@@ -306,6 +306,11 @@ not offered.
 - **No signing in the node.** The wallet, descriptors, PSBT and `signrawtransaction`
   know nothing of P2MR. The wallet can pay to a P2MR address and nothing else.
   The only signers are the test-only ones in `test/functional/test_framework`.
+- **Watch-only export.** `exportwatchonlywallet` copies every descriptor of the wallet,
+  including an `unused(KEY)` descriptor made by `addhdkey`, which `importdescriptors`
+  refuses for a wallet without private keys. It also adds non-active, non-ranged
+  descriptors as receive descriptors, so a change address of the source wallet shows
+  up as a receive address with an empty label in the exported wallet.
 - **P-521 verification is slow:** about 0.9 ms per signature on one core of the
   machine this was written on, some 30 times a secp256k1 Schnorr signature. By
   that figure, a block full of them (about 20,000) would take 15 to 20 seconds
