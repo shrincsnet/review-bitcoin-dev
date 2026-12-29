@@ -102,6 +102,7 @@ ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty
 ERR_CHECKMULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_ECC_DISABLED = "The ECC leaf version of P2MR is disabled"
 ERR_NULLFAIL = "Signature must be zero for failed CHECK(MULTI)SIG operation"
+ERR_CHECKSIGVERIFY = "Script failed an OP_CHECKSIGVERIFY operation"
 
 NONSTD_PUBKEY = "Public key version reserved for soft-fork upgrades"
 NONSTD_LEAF_VERSION = "Taproot version reserved for soft-fork upgrades"
@@ -219,6 +220,9 @@ class P2MRTest(BitcoinTestFramework):
         e_hybrid1 = ecc_hybrid_secp256k1_pubkey(self.p521_pubkey1, self.secp_pubkey1)
         e_hybrid2 = ecc_hybrid_secp256k1_pubkey(self.p521_pubkey2, self.secp_pubkey2)
         e_hybrid_bad_secp = ecc_hybrid_secp256k1_pubkey(self.p521_pubkey1, bad_secp)
+        # A P-521 X coordinate that is below the field size but not on the curve.
+        bad_p521_x = bytes(p521.PUBKEY_SIZE - 1) + b"\x03"
+        e_hybrid_bad_p521 = ecc_hybrid_secp256k1_pubkey(bad_p521_x, self.secp_pubkey1)
         pqc, ecc = LEAF_VERSION_PQC, LEAF_VERSION_ECC
         self.tree = p2mr_construct([
             ("pqc_shrincs", CScript([k_shrincs1, OP_CHECKSIG]), pqc),
@@ -259,6 +263,13 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_empty_key", CScript([b"", OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_drop", CScript([OP_DROP, OP_TRUE]), ecc),
             ("ecc_true", CScript([OP_TRUE]), ecc),
+            ("ecc_p521_bad_x", CScript([bad_p521_x, OP_CHECKSIG]), ecc),
+            ("ecc_hybrid_bad_p521_x", CScript([e_hybrid_bad_p521, OP_CHECKSIG]), ecc),
+            ("ecc_unknown_key_not", CScript([bytes(32), OP_CHECKSIG, OP_NOT]), ecc),
+            ("ecc_unknown_key_verify", CScript([bytes(32), OP_CHECKSIGVERIFY, OP_1]), ecc),
+            ("ecc_unknown_key_add", CScript([OP_0, bytes(32), OP_CHECKSIGADD, OP_NOT]), ecc),
+            ("ecc_checkmultisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG, OP_DROP, OP_TRUE]), ecc),
+            ("ecc_op_success", CScript(b"\x50"), ecc),
             ("tapscript", CScript([OP_0]), 0xc0),
             ("unknown_leaf_version", CScript([OP_0]), 0xc6),
         ])
@@ -322,6 +333,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("SHRINCS, no hash type, of a size that no signature has", "pqc_shrincs", changed(shrincs(stateless=True), lambda sig: sig[:-2] + b"\x01"), ERR_SIG_SIZE),
             Case("SHRINCS, hash type 0", "pqc_shrincs", changed(shrincs(), lambda sig: sig[:-1] + b"\x00"), ERR_HASHTYPE),
             Case("SHRINCS, undefined hash type", "pqc_shrincs", changed(shrincs(), lambda sig: sig[:-1] + b"\x04"), ERR_HASHTYPE),
+            Case("SHRINCS, hash type 0x80", "pqc_shrincs", changed(shrincs(), lambda sig: sig[:-1] + b"\x80"), ERR_HASHTYPE),
             Case("SHRINCS, signature too short", "pqc_shrincs", lambda s: [bytes(547) + b"\x01"], ERR_SIG_SIZE),
             Case("SHRINCS, signature of a size between stateful and stateless", "pqc_shrincs", lambda s: [bytes(5000) + b"\x01"], ERR_SIG_SIZE),
             Case("SHRINCS, signature of one byte", "pqc_shrincs", lambda s: [b"\x01"], ERR_SIG_SIZE),
@@ -425,6 +437,23 @@ class P2MRTest(BitcoinTestFramework):
             Case("P-521, signature of 134 bytes", "ecc_p521", changed(ecc(hash_type=ALL), lambda sig: sig + b"\x01"), ERR_SIG_SIZE, ecc=True),
             Case("P-521, signed as for a P-521+secp256k1 key", "ecc_p521", lambda s: [sign_ecc(e1, s.sighash(0, EH))], ERR_P521, ecc=True),
             Case("P-521, P-521+secp256k1 signature", "ecc_p521", ecc_hybrid(key_version=0), ERR_SIG_SIZE, ecc=True),
+            # The ECC leaf version, undefined hash types. The hash type is checked before the signature.
+            Case("P-521, hash type 0x04", "ecc_p521", changed(ecc(hash_type=ALL), lambda sig: sig[:-1] + b"\x04"), ERR_HASHTYPE, ecc=True),
+            Case("P-521, hash type 0x80", "ecc_p521", changed(ecc(hash_type=ALL), lambda sig: sig[:-1] + b"\x80"), ERR_HASHTYPE, ecc=True),
+            Case("P-521+secp256k1, hash type 0x04", "ecc_hybrid", changed(ecc_hybrid(hash_type=ALL), lambda sig: sig[:-1] + b"\x04"), ERR_HASHTYPE, ecc=True),
+            Case("P-521+secp256k1, hash type 0x80", "ecc_hybrid", changed(ecc_hybrid(hash_type=ALL), lambda sig: sig[:-1] + b"\x80"), ERR_HASHTYPE, ecc=True),
+            # The ECC leaf version, P-521 X coordinates that are not on the curve.
+            Case("P-521 key with X not on the curve", "ecc_p521_bad_x", ecc(), ERR_P521, ecc=True),
+            Case("P-521+secp256k1 key with P-521 X not on the curve", "ecc_hybrid_bad_p521_x", ecc_hybrid(), ERR_P521, ecc=True),
+            # The ECC leaf version, 32-byte keys: a type that is unknown in this leaf version.
+            Case("32-byte key, empty signature, negated", "ecc_unknown_key_not", lambda s: [b""], nonstandard=NONSTD_PUBKEY, ecc=True),
+            Case("32-byte key, empty signature, OP_CHECKSIGVERIFY", "ecc_unknown_key_verify", lambda s: [b""], ERR_CHECKSIGVERIFY, nonstandard=NONSTD_PUBKEY, ecc=True),
+            Case("32-byte key, empty signature, OP_CHECKSIGADD", "ecc_unknown_key_add", lambda s: [b""], nonstandard=NONSTD_PUBKEY, ecc=True),
+            Case("32-byte key, signature of 520 bytes", "ecc_unknown_key", lambda s: [bytes(520)], nonstandard=NONSTD_PUBKEY, ecc=True),
+            Case("32-byte key, signature of 521 bytes", "ecc_unknown_key", lambda s: [bytes(521)], ERR_PUSH_SIZE, ecc=True),
+            # The ECC leaf version, tapscript rules for OP_CHECKMULTISIG and OP_SUCCESSx.
+            Case("OP_CHECKMULTISIG, ECC leaf", "ecc_checkmultisig", lambda s: [], ERR_CHECKMULTISIG, ecc=True),
+            Case("OP_SUCCESS, ECC leaf", "ecc_op_success", lambda s: [], nonstandard=NONSTD_OP_SUCCESS, ecc=True),
             # The ECC leaf version, P-521+secp256k1 keys (98 bytes).
             Case("P-521+secp256k1", "ecc_hybrid", ecc_hybrid(), ecc=True),
             Case("P-521+secp256k1, SIGHASH_ALL", "ecc_hybrid", ecc_hybrid(hash_type=ALL), ecc=True),
