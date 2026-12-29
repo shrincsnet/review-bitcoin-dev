@@ -231,6 +231,26 @@ BOOST_AUTO_TEST_CASE(p521_signature_cache_entry)
     BOOST_CHECK(entry96 != entry96_other);
 }
 
+BOOST_AUTO_TEST_CASE(p521_signature_cache_repeated_key)
+{
+    // A script that checks one key and message twice, as OP_CHECKSIGADD can, asks the
+    // cache the same question twice. A valid signature that is cached must not make a
+    // different signature of the same key and message pass.
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const std::vector<unsigned char> sig(p521::SIGNATURE_SIZE, 1), other_sig(p521::SIGNATURE_SIZE, 6), pubkey(p521::PUBKEY_SIZE, 2);
+    const std::vector<unsigned char> msg(32, 3);
+    uint256 first, second, changed;
+    cache.ComputeEntryP521(first, msg, sig, pubkey);
+    cache.ComputeEntryP521(second, msg, sig, pubkey);
+    cache.ComputeEntryP521(changed, msg, other_sig, pubkey);
+    BOOST_CHECK(first == second);
+    BOOST_CHECK(first != changed);
+    BOOST_CHECK(!cache.Get(first, /*erase=*/false));
+    cache.Set(first);
+    BOOST_CHECK(cache.Get(second, /*erase=*/false));
+    BOOST_CHECK(!cache.Get(changed, /*erase=*/false));
+}
+
 BOOST_AUTO_TEST_CASE(address)
 {
     // The example address of BIP 360.
