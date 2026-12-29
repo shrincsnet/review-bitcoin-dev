@@ -62,6 +62,8 @@ from test_framework.script import (
     OP_CHECKSIGADD,
     OP_CHECKSIGVERIFY,
     OP_DROP,
+    OP_ENDIF,
+    OP_IF,
     OP_NOT,
     OP_NUMEQUAL,
     OP_TRUE,
@@ -244,6 +246,14 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_push", CScript([bytes(MAX_PQC_SCRIPT_ELEMENT_SIZE), OP_DROP, OP_TRUE]), pqc),
             ("pqc_long_push", CScript([bytes(MAX_PQC_SCRIPT_ELEMENT_SIZE + 1), OP_DROP, OP_TRUE]), pqc),
             ("pqc_checkmultisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG, OP_DROP, OP_TRUE]), pqc),
+            ("pqc_unknown_not", CScript([b"\x02" + bytes(32), OP_CHECKSIG, OP_NOT]), pqc),
+            ("pqc_2of3_unknown", CScript([k_shrincs1, OP_CHECKSIG, b"\x02" + bytes(32), OP_CHECKSIGADD, k_shrincs2, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), pqc),
+            ("pqc_2of3_short_key", CScript([k_shrincs1, OP_CHECKSIG, k_shrincs2[:-1], OP_CHECKSIGADD, k_hybrid, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), pqc),
+            ("pqc_drop_bad_type1", CScript([b"\x01" + bytes(10), OP_DROP, OP_TRUE]), pqc),
+            ("pqc_drop_bad_type3", CScript([b"\x03" + bytes(10), OP_DROP, OP_TRUE]), pqc),
+            ("pqc_drop_bad_type7", CScript([b"\x07" + bytes(10), OP_DROP, OP_TRUE]), pqc),
+            ("pqc_drop_good_key", CScript([k_shrincs1, OP_DROP, OP_TRUE]), pqc),
+            ("pqc_untaken_bad_key", CScript([OP_0, OP_IF, b"\x01" + bytes(10), OP_CHECKSIG, OP_ENDIF, OP_TRUE]), pqc),
             ("pqc_op_success", CScript(b"\x50"), pqc),
             ("ecc_p521", CScript([self.p521_pubkey1, OP_CHECKSIG]), ecc),
             ("ecc_2of2", CScript([self.p521_pubkey1, OP_CHECKSIGVERIFY, self.p521_pubkey2, OP_CHECKSIG]), ecc),
@@ -255,6 +265,7 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_97_byte_key", CScript([e_hybrid1[:-1], OP_CHECKSIG]), ecc),
             ("ecc_99_byte_key", CScript([e_hybrid1 + b"\x00", OP_CHECKSIG]), ecc),
             ("ecc_unknown_key", CScript([bytes(32), OP_CHECKSIG]), ecc),
+            ("ecc_unknown_not", CScript([bytes(32), OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_shrincs_key", CScript([k_shrincs1, OP_CHECKSIG]), ecc),
             ("ecc_empty_key", CScript([b"", OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_drop", CScript([OP_DROP, OP_TRUE]), ecc),
@@ -396,6 +407,25 @@ class P2MRTest(BitcoinTestFramework):
             # The PQC leaf version, other public keys.
             Case("unknown key type", "pqc_unknown_key", lambda s: [b"\x01"], nonstandard=NONSTD_PUBKEY),
             Case("unknown key type, empty signature", "pqc_unknown_key", lambda s: [b""], ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY),
+            # Unknown keys under OP_NOT: an empty signature is false, so NOT makes it true;
+            # a non-empty one counts as true under consensus, so NOT makes it false.
+            Case("unknown key type, negated, empty signature", "pqc_unknown_not", lambda s: [b""], nonstandard=NONSTD_PUBKEY),
+            Case("unknown key type, negated, signature", "pqc_unknown_not", lambda s: [b"\x01"], ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY),
+            Case("unknown ECC key size, negated, empty signature", "ecc_unknown_not", lambda s: [b""], nonstandard=NONSTD_PUBKEY, ecc=True),
+            Case("unknown ECC key size, negated, signature", "ecc_unknown_not", lambda s: [b"\x01"], ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY, ecc=True),
+            # Unknown and wrong-length keys in a 2 of 3 threshold. The first key is the last signature pushed.
+            Case("2 of 3, unknown key with a signature counts one", "pqc_2of3_unknown", lambda s: [b"", b"\x01"] + shrincs()(s), nonstandard=NONSTD_PUBKEY),
+            Case("2 of 3, unknown key with an empty signature counts zero", "pqc_2of3_unknown", lambda s: shrincs(s2)(s) + [b""] + shrincs()(s), nonstandard=NONSTD_PUBKEY),
+            Case("2 of 3, unknown key with an empty signature, one valid signature", "pqc_2of3_unknown", lambda s: [b"", b""] + shrincs()(s), ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY),
+            Case("2 of 3, unknown key with a signature, two valid signatures", "pqc_2of3_unknown", lambda s: shrincs(s2)(s) + [b"\x01"] + shrincs()(s), ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY),
+            Case("2 of 3, SHRINCS key that is too short, empty signature", "pqc_2of3_short_key", lambda s: [b"", b""] + shrincs()(s), ERR_PUBKEY_SIZE),
+            Case("2 of 3, SHRINCS key that is too short, signature", "pqc_2of3_short_key", lambda s: [b"", bytes(549)] + shrincs()(s), ERR_PUBKEY_SIZE),
+            # Malformed keys that are never checked: dropped, or in a branch that is not taken.
+            Case("dropped SHRINCS key of the wrong size", "pqc_drop_bad_type1", lambda s: []),
+            Case("dropped hybrid key of the wrong size", "pqc_drop_bad_type3", lambda s: []),
+            Case("dropped hybrid secp256k1 key of the wrong size", "pqc_drop_bad_type7", lambda s: []),
+            Case("dropped well-formed key", "pqc_drop_good_key", lambda s: []),
+            Case("malformed key in a branch that is not taken", "pqc_untaken_bad_key", lambda s: []),
             # The first byte of a P-521 key is 0 or 1. In the PQC leaf version that is its type:
             # an unknown one, or a SHRINCS key of the wrong size.
             Case("P-521 key in the PQC leaf version", "pqc_p521_key", lambda s: [b"\x01"], nonstandard=NONSTD_PUBKEY) if self.p521_pubkey1[0] == 0 else
