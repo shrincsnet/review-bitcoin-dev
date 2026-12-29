@@ -66,8 +66,9 @@ void SignatureCache::ComputeEntryShrincs(uint256& entry, std::span<const unsigne
 
 void SignatureCache::ComputeEntryP521(uint256& entry, std::span<const unsigned char> msg, std::span<const unsigned char> sig, std::span<const unsigned char> pubkey) const
 {
-    // The message is the signature message, followed by a secp256k1 signature in a
-    // hybrid signature: its size comes first, as with SHRINCS.
+    // The message is the signature message, followed by the secp256k1 signature only
+    // when the key has a secp256k1 part (32 or 96 bytes in total). Its size varies, so
+    // it comes first, as with SHRINCS.
     CSHA256 hasher = m_salted_hasher_p521;
     unsigned char msg_size[8];
     WriteLE64(msg_size, msg.size());
