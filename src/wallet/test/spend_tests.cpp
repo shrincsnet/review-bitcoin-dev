@@ -4,6 +4,8 @@
 
 #include <consensus/amount.h>
 #include <key.h>
+#include <policy/policy.h>
+#include <primitives/transaction.h>
 #include <script/solver.h>
 #include <validation.h>
 #include <wallet/coincontrol.h>
@@ -75,6 +77,27 @@ BOOST_FIXTURE_TEST_CASE(SubtractFee, TestChain100Setup)
     // -123). This overpays the recipient instead of overpaying the miner more
     // than double the necessary fee.
     BOOST_CHECK_EQUAL(fee, check_tx(fee + 123));
+}
+
+BOOST_FIXTURE_TEST_CASE(many_recipients_fee_covers_output_count_growth, TestChain100Setup)
+{
+    // With 252 recipients plus change there are 253 outputs, so the output-count
+    // CompactSize grows from 1 to 3 bytes. The fee must still cover the final size.
+    CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+    auto wallet = CreateSyncedWallet(*m_node.chain, WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain()), coinbaseKey);
+
+    std::vector<CRecipient> recipients;
+    for (int i = 0; i < 252; ++i) {
+        recipients.push_back({*Assert(wallet->GetNewDestination(OutputType::BECH32, "")), COIN / 100, /*subtract_fee=*/false});
+    }
+
+    CCoinControl coin_control;
+    coin_control.m_feerate.emplace(1000);
+    coin_control.fOverrideFeeRate = true;
+    auto res = CreateTransaction(*wallet, recipients, /*change_pos=*/std::nullopt, coin_control);
+    BOOST_REQUIRE(res);
+    BOOST_CHECK_EQUAL(res->tx->vout.size(), 253U);
+    BOOST_CHECK_GE(res->fee, CFeeRate(1000).GetFee(GetVirtualTransactionSize(*res->tx)));
 }
 
 BOOST_FIXTURE_TEST_CASE(wallet_duplicated_preset_inputs_test, TestChain100Setup)
