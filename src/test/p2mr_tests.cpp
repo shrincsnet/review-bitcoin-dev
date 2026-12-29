@@ -306,6 +306,39 @@ BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
     stack = {{P2MR_LEAF_ECC | 1}};
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+    // A P2WPKH spend: the last element is a 33-byte compressed public key.
+    for (const unsigned char prefix : {0x02, 0x03}) {
+        stack = {{}, std::vector<unsigned char>(33, prefix)};
+        BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+    }
+    // A Taproot script path spend: the control block of tapscript is 0xc0 or 0xc1 first.
+    for (const unsigned char control_byte : {0xc0, 0xc1}) {
+        stack = {{}, std::vector<unsigned char>(33, control_byte)};
+        BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+    }
+    // Another leaf version.
+    stack = {{}, {0xc7}};
+    BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+}
+
+BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf_mixed)
+{
+    const std::vector<unsigned char> ecc_control{P2MR_LEAF_ECC | 1};
+    const std::vector<unsigned char> pqc_control{P2MR_LEAF_PQC | 1};
+    const auto make_tx = [](const std::vector<unsigned char>& first, const std::vector<unsigned char>& second) {
+        CMutableTransaction mtx;
+        mtx.vin.resize(2);
+        mtx.vin[0].scriptWitness.stack = {{}, first};
+        mtx.vin[1].scriptWitness.stack = {{}, second};
+        return CTransaction{mtx};
+    };
+    // One ECC input and one PQC input, in both orders.
+    BOOST_CHECK(MaySpendP2MREccLeaf(make_tx(ecc_control, pqc_control)));
+    BOOST_CHECK(MaySpendP2MREccLeaf(make_tx(pqc_control, ecc_control)));
+    // Two ECC inputs.
+    BOOST_CHECK(MaySpendP2MREccLeaf(make_tx(ecc_control, ecc_control)));
+    // No ECC input.
+    BOOST_CHECK(!MaySpendP2MREccLeaf(make_tx(pqc_control, pqc_control)));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
