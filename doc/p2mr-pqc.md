@@ -229,6 +229,8 @@ height on every node of the network:
     [signet]
     signetchallenge=<your challenge script, hex>
     # Optional: a block every 150 seconds instead of every ten minutes.
+    # The value is in seconds, greater than zero, at most 1209600 (two weeks),
+    # and must divide 1209600 evenly; the node refuses to start otherwise.
     signetblocktime=150
     testactivationheight=p2mr@1
 
@@ -247,6 +249,10 @@ secret key of:
     testp2mrtripwirekey=<66-byte x-only P-521 public key, hex>
 
 This changes the consensus rules of the network: do it on all nodes or none.
+Once the Tripwire has tripped, the node keeps a marker coin in its chain state, and
+changing or removing the key on an existing data directory does not clear it. Do not
+change the key on a data directory that has seen the Tripwire trip; start from a new
+data directory instead.
 
 `contrib/p2mr/demo.py` pays a P2MR output from the node's wallet and spends it
 through a SHRINCS leaf, a SHRINCS+P-521 leaf, a SHRINCS+P-521+secp256k1 leaf, a
