@@ -317,6 +317,9 @@ not offered.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
+- **Use a leaf's P-521 key for leaf signatures only.** Do not reuse it in another
+  protocol. The twist of P-521 is not of prime order, so key agreement that skips
+  the on-curve check on the other party's point leaks part of the secret key.
 
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
 [leaves]: https://delvingbitcoin.org/t/separate-leaf-types-for-ecc-and-pqc-scripts/3288
