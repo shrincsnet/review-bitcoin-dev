@@ -317,6 +317,13 @@ not offered.
 - Once the Tripwire is tripped, `gettxoutsetinfo` counts its marker coin, and the
   coinstats index, which does not, disagrees with it by that one coin.
 - The fuzz targets and benchmarks do not cover the new code.
+- **Replacements through `submitpackage` are not kept for compact blocks.** When a
+  transaction is replaced by a package submitted through the `submitpackage` RPC,
+  the old transaction is dropped from the mempool but is not added to the pool of
+  extra transactions that compact block reconstruction uses, as happens when the
+  replacement arrives from a peer. A P2MR spend with a large SHRINCS witness that
+  was replaced this way must be fetched with `getblocktxn` if a compact block
+  later contains it.
 
 [design]: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338
 [leaves]: https://delvingbitcoin.org/t/separate-leaf-types-for-ecc-and-pqc-scripts/3288
