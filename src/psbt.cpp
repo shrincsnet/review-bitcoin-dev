@@ -722,6 +722,21 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
     }
 
     sigdata.witness = false;
+    // Copy the missing-data fields to the caller on every exit below, including the early
+    // INCOMPLETE return for witness_utxo-only inputs, so analyzepsbt can report them.
+    struct MissingInfoCopier {
+        const SignatureData& src;
+        SignatureData* dst;
+        ~MissingInfoCopier()
+        {
+            if (dst) {
+                dst->missing_pubkeys = src.missing_pubkeys;
+                dst->missing_sigs = src.missing_sigs;
+                dst->missing_redeem_script = src.missing_redeem_script;
+                dst->missing_witness_script = src.missing_witness_script;
+            }
+        }
+    } missing_info_copier{sigdata, out_sigdata};
     bool sig_complete;
     if (txdata == nullptr) {
         sig_complete = ProduceSignature(provider, DUMMY_SIGNATURE_CREATOR, utxo.scriptPubKey, sigdata);
