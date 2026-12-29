@@ -320,7 +320,7 @@ class P2MRTest(BitcoinTestFramework):
             # Without a hash type, the last byte of the signature is taken for one.
             Case("SHRINCS, no hash type", "pqc_shrincs", changed(shrincs(), lambda sig: sig[:-2] + b"\xff"), ERR_HASHTYPE),
             Case("SHRINCS, no hash type, of a size that no signature has", "pqc_shrincs", changed(shrincs(stateless=True), lambda sig: sig[:-2] + b"\x01"), ERR_SIG_SIZE),
-            Case("SHRINCS, hash type 0", "pqc_shrincs", changed(shrincs(), lambda sig: sig[:-1] + b"\x00"), ERR_HASHTYPE),
+            Case("SHRINCS, hash type 0", "pqc_shrincs", shrincs(hash_type=0), ERR_HASHTYPE),
             Case("SHRINCS, undefined hash type", "pqc_shrincs", changed(shrincs(), lambda sig: sig[:-1] + b"\x04"), ERR_HASHTYPE),
             Case("SHRINCS, signature too short", "pqc_shrincs", lambda s: [bytes(547) + b"\x01"], ERR_SIG_SIZE),
             Case("SHRINCS, signature of a size between stateful and stateless", "pqc_shrincs", lambda s: [bytes(5000) + b"\x01"], ERR_SIG_SIZE),
@@ -342,7 +342,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid, P-521 signature alone", "pqc_hybrid", lambda s: [p521.sign_schnorr(e1, s.sighash(ALL, HY)) + b"\x01"], ERR_SIG_SIZE),
             Case("hybrid, signed as for a SHRINCS key", "pqc_hybrid", hybrid(key_version=SH), ERR_P521),
             Case("hybrid, no hash type", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-2] + b"\xff"), ERR_HASHTYPE),
-            Case("hybrid, hash type 0", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-1] + b"\x00"), ERR_HASHTYPE),
+            Case("hybrid, hash type 0", "pqc_hybrid", hybrid(hash_type=0), ERR_HASHTYPE),
             # The PQC leaf version, SHRINCS+P-521+secp256k1 keys (type 0x07).
             Case("hybrid secp256k1, stateful", "pqc_hybrid3", hybrid3()),
             Case("hybrid secp256k1, stateless: the largest signature", "pqc_hybrid3", hybrid3(stateless=True)),
@@ -374,7 +374,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid secp256k1, signed as for a 0x03 key", "pqc_hybrid3", hybrid3(key_version=HY), ERR_SECP256K1),
             Case("hybrid secp256k1, signed as for BIP 342", "pqc_hybrid3", hybrid3(key_version=0), ERR_SECP256K1),
             Case("hybrid secp256k1, no hash type", "pqc_hybrid3", changed(hybrid3(), lambda sig: sig[:-2] + b"\xff"), ERR_HASHTYPE),
-            Case("hybrid secp256k1, hash type 0", "pqc_hybrid3", changed(hybrid3(), lambda sig: sig[:-1] + b"\x00"), ERR_HASHTYPE),
+            Case("hybrid secp256k1, hash type 0", "pqc_hybrid3", hybrid3(hash_type=0), ERR_HASHTYPE),
             Case("hybrid secp256k1, empty signature", "pqc_hybrid3", lambda s: [b""], ERR_EVAL_FALSE),
             Case("hybrid secp256k1, empty signature, negated", "pqc_hybrid3_not", lambda s: [b""]),
             Case("hybrid secp256k1, invalid secp256k1 key", "pqc_hybrid3_bad_secp", hybrid3(), ERR_SECP256K1),
