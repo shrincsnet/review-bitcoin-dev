@@ -64,12 +64,14 @@ def p2mr_construct(scripts):
 
 def p2mr_control_block(leaf):
     """The control block of a leaf: its version with the lowest bit set, then its Merkle branch."""
+    assert leaf.version % 2 == 0
     return bytes([leaf.version | 1]) + leaf.merklebranch
 
 
 def p2mr_sighash(tx, spent_utxos, hash_type, input_index, leaf, *, key_version=0, **kwargs):
     """The signature message of a spend through a leaf: that of BIP 342, where
     key_version is the type of the public key in the PQC leaf version."""
+    assert leaf.version % 2 == 0
     kwargs.setdefault("codeseparator_pos", 0xffffffff)
     return TaprootSignatureHash(tx, spent_utxos, hash_type, input_index, scriptpath=True, leaf_script=leaf.script, leaf_ver=leaf.version, key_version=key_version, **kwargs)
 
@@ -114,6 +116,7 @@ def pqc_shrincs_pubkey(shrincs_key):
 
 def pqc_hybrid_pubkey(shrincs_key, p521_pubkey):
     """The public key, as in a script of the PQC leaf version, of a SHRINCS key and a P-521 key."""
+    assert len(p521_pubkey) == p521.PUBKEY_SIZE and len(shrincs_key.pubkey) == 48
     return bytes([KEY_TYPE_HYBRID]) + shrincs_key.pubkey + p521_pubkey
 
 
@@ -178,6 +181,7 @@ def sign_ecc_hybrid_secp256k1(p521_seckey, secp256k1_seckey, sighash, hash_type=
 
 def p2mr_tripwire_script(p521_pubkey):
     """The Tripwire scriptPubKey for a P-521 public key, and its leaf."""
+    assert isinstance(p521_pubkey, bytes) and len(p521_pubkey) == p521.PUBKEY_SIZE
     script = CScript([p521_pubkey, OP_CHECKSIG])
     info = p2mr_construct([("a", script, LEAF_VERSION_ECC), ("b", script, LEAF_VERSION_ECC)])
     return info.scriptPubKey, info.leaves["a"]
