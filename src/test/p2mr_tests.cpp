@@ -4,6 +4,7 @@
 
 #include <addresstype.h>
 #include <chainparams.h>
+#include <coins.h>
 #include <core_io.h>
 #include <crypto/p521.h>
 #include <crypto/sha512.h>
@@ -284,6 +285,28 @@ BOOST_AUTO_TEST_CASE(tripwire)
     // The marker of a tripped Tripwire is an outpoint of no transaction.
     BOOST_CHECK_EQUAL(GetP2MRTripwireMarker().n, 0U);
     BOOST_CHECK(!GetP2MRTripwireMarker().hash.IsNull());
+}
+
+BOOST_AUTO_TEST_CASE(tripwire_marker_is_per_view)
+{
+    // Two chainstates keep their own coin views: tripping one must not trip the other.
+    const COutPoint marker{GetP2MRTripwireMarker()};
+    CCoinsViewCache tripped{&CoinsViewEmpty::Get()};
+    CCoinsViewCache untripped{&CoinsViewEmpty::Get()};
+    BOOST_CHECK(!tripped.HaveCoin(marker));
+    BOOST_CHECK(!untripped.HaveCoin(marker));
+
+    tripped.AddCoin(marker, Coin{CTxOut{0, CScript{}}, /*nHeightIn=*/130, /*fCoinBaseIn=*/false}, /*possible_overwrite=*/false);
+    BOOST_CHECK(tripped.HaveCoin(marker));
+    BOOST_CHECK(!untripped.HaveCoin(marker));
+
+    // A view layered on a tripped view sees the marker, as a block connected on top of it would.
+    CCoinsViewCache child{&tripped};
+    BOOST_CHECK(child.HaveCoin(marker));
+    BOOST_CHECK_EQUAL(child.AccessCoin(marker).nHeight, 130U);
+    // A view layered on the untripped one does not.
+    CCoinsViewCache other_child{&untripped};
+    BOOST_CHECK(!other_child.HaveCoin(marker));
 }
 
 BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
