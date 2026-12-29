@@ -44,6 +44,17 @@ SECP256K1_SIGNATURE_SIZE = 64
 
 MAX_PQC_SCRIPT_ELEMENT_SIZE = 6000
 
+# The hash types of BIP 341. SIGHASH_DEFAULT (0) is only valid, as an omitted byte, in the ECC leaf version.
+VALID_HASH_TYPES = frozenset({0x01, 0x02, 0x03, 0x81, 0x82, 0x83})
+
+
+def check_hash_type(hash_type, *, allow_default=False):
+    """Raise ValueError unless hash_type is one the node can accept, before any signing happens."""
+    if allow_default and hash_type == 0:
+        return
+    if hash_type not in VALID_HASH_TYPES:
+        raise ValueError("undefined hash type: %r" % (hash_type,))
+
 # A P2MRInfo object has the following fields:
 # - scriptPubKey: the scriptPubKey (witness v2 CScript)
 # - leaves: a dict of name -> TaprootLeafInfo-like objects for all known leaves
@@ -133,12 +144,14 @@ def ecc_hybrid_secp256k1_pubkey(p521_pubkey, secp256k1_pubkey):
 
 def sign_pqc_shrincs(shrincs_key, sighash, hash_type, **kwargs):
     """A signature for a SHRINCS public key of the PQC leaf version."""
+    check_hash_type(hash_type)
     return shrincs_key.sign(sighash, **kwargs) + bytes([hash_type])
 
 
 def sign_pqc_hybrid(shrincs_key, p521_seckey, sighash, hash_type, **kwargs):
     """A signature for a hybrid public key of the PQC leaf version: a P-521
     signature, then a SHRINCS signature that covers it."""
+    check_hash_type(hash_type)
     p521_sig = p521.sign_schnorr(p521_seckey, sighash)
     return p521_sig + shrincs_key.sign(sighash + p521_sig, **kwargs) + bytes([hash_type])
 
@@ -154,6 +167,7 @@ def sign_pqc_hybrid_secp256k1(shrincs_key, p521_seckey, secp256k1_seckey, sighas
         signature   = secp_sig || p521_sig || shrincs_sig || hash_type
 
     sighash is that of key_version KEY_TYPE_HYBRID_SECP256K1."""
+    check_hash_type(hash_type)
     secp_sig = sign_secp256k1(secp256k1_seckey, sighash)
     p521_sig = p521.sign_schnorr(p521_seckey, sighash + secp_sig)
     return secp_sig + p521_sig + shrincs_key.sign(sighash + secp_sig + p521_sig, **kwargs) + bytes([hash_type])
@@ -161,6 +175,7 @@ def sign_pqc_hybrid_secp256k1(shrincs_key, p521_seckey, secp256k1_seckey, sighas
 
 def sign_ecc(p521_seckey, sighash, hash_type=0):
     """A signature for a P-521 public key (66 bytes) of the ECC leaf version."""
+    check_hash_type(hash_type, allow_default=True)
     return p521.sign_schnorr(p521_seckey, sighash) + (bytes([hash_type]) if hash_type else b"")
 
 
@@ -172,6 +187,7 @@ def sign_ecc_hybrid_secp256k1(p521_seckey, secp256k1_seckey, sighash, hash_type=
         signature = secp_sig || p521_sig [|| hash_type, if not SIGHASH_DEFAULT]
 
     sighash is that of key_version ECC_KEY_VERSION_HYBRID_SECP256K1."""
+    check_hash_type(hash_type, allow_default=True)
     secp_sig = sign_secp256k1(secp256k1_seckey, sighash)
     return secp_sig + p521.sign_schnorr(p521_seckey, sighash + secp_sig) + (bytes([hash_type]) if hash_type else b"")
 
