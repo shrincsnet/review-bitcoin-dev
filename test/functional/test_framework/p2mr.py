@@ -10,6 +10,8 @@ WARNING: the signers here are slow, deterministic and keep no durable signing
 state. Do not use them for anything but tests."""
 from collections import namedtuple
 import hashlib
+import logging
+import unittest
 
 from .crypto import p521, shrincs
 from .key import (
@@ -52,11 +54,44 @@ P2MRInfo = namedtuple("P2MRInfo", "scriptPubKey,leaves,merkle_root")
 P2MRLeafInfo = namedtuple("P2MRLeafInfo", "script,version,merklebranch,leaf_hash")
 
 
-def p2mr_construct(scripts):
+def _collect_leaves(scripts, tuples):
+    """Append the leaf tuples of a script tree to tuples. Returns the number of leaves,
+    counting a function (the hash of a subtree) as one."""
+    count = 0
+    for node in scripts:
+        if isinstance(node, list):
+            count += _collect_leaves(node, tuples)
+        else:
+            if isinstance(node, tuple):
+                tuples.append(node)
+            count += 1
+    return count
+
+
+def p2mr_construct(scripts, *, allow_single_leaf=False, allow_no_pqc_leaf=False):
     """Construct a P2MR output from a tree of scripts.
 
     scripts has the structure that taproot_construct takes, with
-    (name, script, leaf version) tuples as leaves."""
+    (name, script, leaf version) tuples as leaves. Tuples of any other length
+    are rejected, as the leaf version would silently default to 0xc0.
+
+    Always build trees of two leaves or more: an output with a single leaf can
+    be spent by anyone in a block, without running the leaf. Empty and
+    single-leaf trees raise ValueError unless allow_single_leaf is set.
+
+    Every output is expected to have a leaf of the PQC version (0xc2) as well.
+    A warning is logged when there is none, unless allow_no_pqc_leaf is set."""
+    leaf_tuples = []
+    num_leaves = _collect_leaves(scripts, leaf_tuples)
+    for leaf in leaf_tuples:
+        if len(leaf) != 3:
+            raise ValueError("P2MR leaves must be (name, script, leaf version) tuples, got a tuple of length %d" % len(leaf))
+    if num_leaves == 0:
+        raise ValueError("P2MR script tree has no leaves")
+    if num_leaves == 1 and not allow_single_leaf:
+        raise ValueError("P2MR script tree has a single leaf, which anyone can spend in a block; use at least two leaves")
+    if not allow_no_pqc_leaf and not any(leaf[2] == LEAF_VERSION_PQC for leaf in leaf_tuples):
+        logging.getLogger("TestFramework.p2mr").warning("P2MR script tree has no leaf of the PQC leaf version (0xc2)")
     ret, h = taproot_tree_helper(scripts)
     leaves = dict((name, P2MRLeafInfo(script, version, merklebranch, leaf)) for name, version, script, merklebranch, leaf in ret)
     return P2MRInfo(CScript([OP_2, h]), leaves, h)
@@ -179,5 +214,33 @@ def sign_ecc_hybrid_secp256k1(p521_seckey, secp256k1_seckey, sighash, hash_type=
 def p2mr_tripwire_script(p521_pubkey):
     """The Tripwire scriptPubKey for a P-521 public key, and its leaf."""
     script = CScript([p521_pubkey, OP_CHECKSIG])
-    info = p2mr_construct([("a", script, LEAF_VERSION_ECC), ("b", script, LEAF_VERSION_ECC)])
+    info = p2mr_construct([("a", script, LEAF_VERSION_ECC), ("b", script, LEAF_VERSION_ECC)], allow_no_pqc_leaf=True)
     return info.scriptPubKey, info.leaves["a"]
+
+
+class TestFrameworkP2MR(unittest.TestCase):
+    def test_construct_guards(self):
+        script = bytes(CScript([OP_CHECKSIG]))
+        pqc = LEAF_VERSION_PQC
+        with self.assertRaises(ValueError):
+            p2mr_construct([])
+        with self.assertRaises(ValueError):
+            p2mr_construct([("a", script, pqc)])
+        with self.assertRaises(ValueError):
+            p2mr_construct([("a", script, pqc), ("b", script, pqc, "extra")])
+        with self.assertRaises(ValueError):
+            p2mr_construct([("a", script, pqc), ("b", script)])
+        # Opting out of the single-leaf rule works.
+        info = p2mr_construct([("a", script, pqc)], allow_single_leaf=True)
+        self.assertEqual(info.leaves["a"].version, pqc)
+        # Two leaves with a PQC leaf are fine and log nothing.
+        with self.assertNoLogs("TestFramework.p2mr", level="WARNING"):
+            p2mr_construct([("a", script, pqc), ("b", script, LEAF_VERSION_ECC)])
+
+    def test_no_pqc_leaf_warns(self):
+        script = bytes(CScript([OP_CHECKSIG]))
+        ecc = LEAF_VERSION_ECC
+        with self.assertLogs("TestFramework.p2mr", level="WARNING"):
+            p2mr_construct([("a", script, ecc), ("b", script, ecc)])
+        with self.assertNoLogs("TestFramework.p2mr", level="WARNING"):
+            p2mr_construct([("a", script, ecc), ("b", script, ecc)], allow_no_pqc_leaf=True)
