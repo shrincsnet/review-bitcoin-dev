@@ -2,10 +2,14 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
+#include <common/args.h>
 #include <pubkey.h>
 #include <script/descriptor.h>
+#include <script/script.h>
 #include <script/sign.h>
 #include <test/util/setup_common.h>
+#include <util/chaintype.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 #include <util/string.h>
@@ -14,11 +18,68 @@
 
 #include <optional>
 #include <regex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 using namespace util::hex_literals;
 using util::Split;
+
+BOOST_FIXTURE_TEST_SUITE(descriptor_p2mr_tests, BasicTestingSetup)
+
+static std::unique_ptr<const CChainParams> RegTestParamsWithHeight(const std::string& arg)
+{
+    ArgsManager args;
+    args.ForceSetArg("-testactivationheight", arg);
+    return CreateChainParams(args, ChainType::REGTEST);
+}
+
+BOOST_AUTO_TEST_CASE(p2mr_activation_height_parsing)
+{
+    // A valid height is stored in the consensus parameters.
+    BOOST_CHECK_EQUAL(RegTestParamsWithHeight("p2mr@5")->GetConsensus().P2MRHeight, 5);
+    BOOST_CHECK_EQUAL(RegTestParamsWithHeight("p2mr@0")->GetConsensus().P2MRHeight, 0);
+    // The largest accepted height is one below INT_MAX.
+    BOOST_CHECK_EQUAL(RegTestParamsWithHeight("p2mr@2147483646")->GetConsensus().P2MRHeight, 2147483646);
+
+    // Heights at or above INT_MAX are rejected, as are negative or non-numeric ones.
+    BOOST_CHECK_THROW(RegTestParamsWithHeight("p2mr@2147483647"), std::runtime_error);
+    BOOST_CHECK_THROW(RegTestParamsWithHeight("p2mr@2147483648"), std::runtime_error);
+    BOOST_CHECK_THROW(RegTestParamsWithHeight("p2mr@-1"), std::runtime_error);
+    BOOST_CHECK_THROW(RegTestParamsWithHeight("p2mr@abc"), std::runtime_error);
+
+    // Names are case-sensitive and must match exactly.
+    BOOST_CHECK_THROW(RegTestParamsWithHeight("P2MR@5"), std::runtime_error);
+    BOOST_CHECK_THROW(RegTestParamsWithHeight("p2pmr@5"), std::runtime_error);
+    BOOST_CHECK_THROW(RegTestParamsWithHeight("p2mr"), std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(infer_p2sh_wrapped_p2mr_is_top_level_addr)
+{
+    // redeemScript is OP_2 followed by a 32-byte program.
+    const std::vector<unsigned char> program(32, 0x42);
+    const CScript redeem_script = CScript() << OP_2 << program;
+    const CScriptID script_id{redeem_script};
+    const CScript spk = CScript() << OP_HASH160 << ToByteVector(script_id) << OP_EQUAL;
+
+    FlatSigningProvider provider;
+    provider.scripts.emplace(script_id, redeem_script);
+
+    const std::unique_ptr<Descriptor> inferred = InferDescriptor(spk, provider);
+    const std::string desc_str = inferred->ToString();
+
+    // addr() is only valid at the top level, so it must never be nested inside sh().
+    BOOST_CHECK_MESSAGE(desc_str.rfind("addr(", 0) == 0, desc_str);
+    BOOST_CHECK_MESSAGE(desc_str.rfind("sh(addr(", 0) == std::string::npos, desc_str);
+
+    // The checksummed string must be accepted by the parser.
+    FlatSigningProvider parse_provider;
+    std::string error;
+    const auto parsed = Parse(desc_str, parse_provider, error);
+    BOOST_CHECK_MESSAGE(!parsed.empty(), error);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
 
 namespace {
 
