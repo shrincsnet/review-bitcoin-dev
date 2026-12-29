@@ -47,6 +47,18 @@ std::optional<std::string> ScriptResult(const CTransaction& tx, const CTxOut& pr
     return ScriptErrorString(serror);
 }
 
+/** Like ScriptResult, but with the signature cache, and storing results in it or not. */
+std::optional<std::string> CachedScriptResult(const CTransaction& tx, const CTxOut& prevout, script_verify_flags flags, bool store, SignatureCache& cache)
+{
+    PrecomputedTransactionData txdata;
+    txdata.Init(tx, std::vector<CTxOut>{prevout});
+    ScriptError serror;
+    const bool ok{VerifyScript(tx.vin[0].scriptSig, prevout.scriptPubKey, &tx.vin[0].scriptWitness, flags, CachingTransactionSignatureChecker{&tx, 0, prevout.nValue, store, cache, txdata}, &serror)};
+    BOOST_CHECK_EQUAL(ok, serror == SCRIPT_ERR_OK);
+    if (ok) return std::nullopt;
+    return ScriptErrorString(serror);
+}
+
 std::optional<std::string> OptionalString(const UniValue& value)
 {
     if (value.isNull()) return std::nullopt;
@@ -127,6 +139,8 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
     BOOST_CHECK_EQUAL(HexStr(ecc_key), keys["ecc_pubkey_98"].get_str());
 
     SignatureCache signature_cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    // Only used with store=false, so it stays empty.
+    SignatureCache empty_cache{DEFAULT_SIGNATURE_CACHE_BYTES};
     size_t valid{0};
     for (const UniValue& vec : file["vectors"].getValues()) {
         const std::string comment{vec["comment"].get_str()};
@@ -150,8 +164,18 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
             txdata.Init(tx, std::vector<CTxOut>{prevout});
             ScriptError serror;
             const bool ok{VerifyScript(tx.vin[0].scriptSig, prevout.scriptPubKey, &tx.vin[0].scriptWitness, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR, CachingTransactionSignatureChecker{&tx, 0, prevout.nValue, /*storeIn=*/true, signature_cache, txdata}, &serror)};
-            BOOST_CHECK_MESSAGE(ok == !error, comment);
+            BOOST_CHECK_MESSAGE(ok == (serror == SCRIPT_ERR_OK), comment);
+            const std::optional<std::string> cached_result{ok ? std::optional<std::string>{} : std::optional<std::string>{ScriptErrorString(serror)}};
+            BOOST_CHECK_MESSAGE(cached_result == error, comment);
         }
+
+        // The same spend must give the same result and error with an empty cache and
+        // store=false, with store=true, and with store=false against the filled cache.
+        const script_verify_flags p2mr_flags{CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR};
+        BOOST_CHECK_MESSAGE(CachedScriptResult(tx, prevout, p2mr_flags, /*store=*/false, empty_cache) == error, comment);
+        BOOST_CHECK_MESSAGE(CachedScriptResult(tx, prevout, p2mr_flags, /*store=*/true, signature_cache) == error, comment);
+        BOOST_CHECK_MESSAGE(CachedScriptResult(tx, prevout, p2mr_flags, /*store=*/false, signature_cache) == error, comment);
+        BOOST_CHECK_MESSAGE(CachedScriptResult(tx, prevout, p2mr_flags, /*store=*/false, empty_cache) == error, comment);
 
         // The parts of the witness.
         const auto& stack{tx.vin[0].scriptWitness.stack};
