@@ -80,7 +80,9 @@ struct ScriptCompression
         if (nSize < nSpecialScripts) {
             CompressedScript vch(GetSpecialScriptSize(nSize), 0x00);
             s >> std::span{vch};
-            DecompressScript(script, nSize, vch);
+            if (!DecompressScript(script, nSize, vch)) {
+                throw std::ios_base::failure("Invalid compressed script payload");
+            }
             return;
         }
         nSize -= nSpecialScripts;
