@@ -325,6 +325,9 @@ class P2MRTest(BitcoinTestFramework):
             Case("SHRINCS, signature too short", "pqc_shrincs", lambda s: [bytes(547) + b"\x01"], ERR_SIG_SIZE),
             Case("SHRINCS, signature of a size between stateful and stateless", "pqc_shrincs", lambda s: [bytes(5000) + b"\x01"], ERR_SIG_SIZE),
             Case("SHRINCS, signature of one byte", "pqc_shrincs", lambda s: [b"\x01"], ERR_SIG_SIZE),
+            # 4619 bytes is the largest stateful SHRINCS signature that reaches verification.
+            Case("SHRINCS, signature of 4620 bytes with its hash type", "pqc_shrincs", lambda s: [bytes(4619) + b"\x01"], ERR_SHRINCS),
+            Case("SHRINCS, signature of 4621 bytes with its hash type", "pqc_shrincs", lambda s: [bytes(4620) + b"\x01"], ERR_SIG_SIZE),
             Case("SHRINCS, empty signature", "pqc_shrincs", lambda s: [b""], ERR_EVAL_FALSE),
             Case("SHRINCS, empty signature, negated", "pqc_not", lambda s: [b""]),
             Case("SHRINCS, valid signature, negated", "pqc_not", shrincs(), ERR_EVAL_FALSE),
@@ -343,6 +346,11 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid, signed as for a SHRINCS key", "pqc_hybrid", hybrid(key_version=SH), ERR_P521),
             Case("hybrid, no hash type", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-2] + b"\xff"), ERR_HASHTYPE),
             Case("hybrid, hash type 0", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-1] + b"\x00"), ERR_HASHTYPE),
+            Case("hybrid, one byte too long", "pqc_hybrid", changed(hybrid(stateless=True), lambda sig: sig[:-1] + b"\x00" + sig[-1:]), ERR_SIG_SIZE),
+            Case("hybrid, one byte too short", "pqc_hybrid", changed(hybrid(stateless=True), lambda sig: sig[:-2] + sig[-1:]), ERR_SIG_SIZE),
+            # The SHRINCS part of 4619 bytes reaches verification, 4620 bytes is too large.
+            Case("hybrid, SHRINCS signature of 4619 bytes", "pqc_hybrid", lambda s: [p521.sign_schnorr(e1, s.sighash(ALL, HY)) + bytes(4619) + b"\x01"], ERR_SHRINCS),
+            Case("hybrid, SHRINCS signature of 4620 bytes", "pqc_hybrid", lambda s: [p521.sign_schnorr(e1, s.sighash(ALL, HY)) + bytes(4620) + b"\x01"], ERR_SIG_SIZE),
             # The PQC leaf version, SHRINCS+P-521+secp256k1 keys (type 0x07).
             Case("hybrid secp256k1, stateful", "pqc_hybrid3", hybrid3()),
             Case("hybrid secp256k1, stateless: the largest signature", "pqc_hybrid3", hybrid3(stateless=True)),
@@ -371,6 +379,10 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid secp256k1, ECC signatures alone", "pqc_hybrid3", lambda s: [hybrid3()(s)[0][:SECP + P521] + b"\x01"], ERR_SIG_SIZE),
             Case("hybrid secp256k1, one byte too long", "pqc_hybrid3", changed(hybrid3(stateless=True), lambda sig: sig[:-1] + b"\x00" + sig[-1:]), ERR_SIG_SIZE),
             Case("hybrid secp256k1, one byte too short", "pqc_hybrid3", changed(hybrid3(stateless=True), lambda sig: sig[:-2] + sig[-1:]), ERR_SIG_SIZE),
+            Case("hybrid secp256k1, SHRINCS signature of 4619 bytes", "pqc_hybrid3",
+                 lambda s: (lambda m, secp, p, sh: [secp + p + bytes(4619) + b"\x01"])(*hybrid3_parts(s)), ERR_SHRINCS),
+            Case("hybrid secp256k1, SHRINCS signature of 4620 bytes", "pqc_hybrid3",
+                 lambda s: (lambda m, secp, p, sh: [secp + p + bytes(4620) + b"\x01"])(*hybrid3_parts(s)), ERR_SIG_SIZE),
             Case("hybrid secp256k1, signed as for a 0x03 key", "pqc_hybrid3", hybrid3(key_version=HY), ERR_SECP256K1),
             Case("hybrid secp256k1, signed as for BIP 342", "pqc_hybrid3", hybrid3(key_version=0), ERR_SECP256K1),
             Case("hybrid secp256k1, no hash type", "pqc_hybrid3", changed(hybrid3(), lambda sig: sig[:-2] + b"\xff"), ERR_HASHTYPE),
