@@ -493,6 +493,14 @@ public:
     //! Reset between calls and flushed only on success, so invalid blocks don't pollute the underlying cache.
     std::unique_ptr<CoinsViewOverlay> m_connect_block_view GUARDED_BY(cs_main);
 
+    //! Heap memory retained by the reusable ConnectBlock overlay (pool chunks and buckets).
+    //! This memory persists between blocks and should be charged against dbcache.
+    size_t ConnectBlockViewMemoryUsage() const EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        AssertLockHeld(::cs_main);
+        return m_connect_block_view ? m_connect_block_view->DynamicMemoryUsage() : 0;
+    }
+
     //! This constructor initializes CCoinsViewDB and CCoinsViewErrorCatcher instances, but it
     //! *does not* create a CCoinsViewCache instance by default. This is done separately because the
     //! presence of the cache has implications on whether or not we're allowed to flush the cache's
