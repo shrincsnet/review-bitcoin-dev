@@ -663,7 +663,7 @@ FilteredOutputGroups GroupOutputs(const CWallet& wallet,
                     if (!group.EligibleForSpending(filter)) continue;
 
                     // Don't include partial groups if there are full groups too and we don't want partial groups
-                    if (group_it == groups.rbegin() && groups.size() > 1 && !filter.m_include_partial_groups) {
+                    if (group_it == groups.rbegin() && groups.size() > 1 && group.m_outputs.size() < OUTPUT_GROUP_MAX_ENTRIES && !filter.m_include_partial_groups) {
                         continue;
                     }
 
