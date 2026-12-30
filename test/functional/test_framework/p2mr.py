@@ -92,6 +92,12 @@ class ShrincsKey:
             self.counter += 1
         sig = shrincs.shrincs_sign(msg, b"", self.seckey, counter, None)
         assert isinstance(sig, bytes)
+        # Make sure the signature has the form that was asked for: a stateful
+        # key must not silently fall back to a stateless signature.
+        if stateless:
+            assert sig[0] == 0xff and len(sig) == shrincs.SHRINCS_SL_SIGNATURE_SIZE, "expected a stateless SHRINCS signature"
+        else:
+            assert sig[0] != 0xff and shrincs.SHRINCS_SF_SIGNATURE_SIZE_MIN <= len(sig) <= shrincs.SHRINCS_SF_SIGNATURE_SIZE_MAX, "expected a stateful SHRINCS signature"
         return sig
 
 
