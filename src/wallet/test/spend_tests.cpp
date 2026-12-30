@@ -120,5 +120,40 @@ BOOST_FIXTURE_TEST_CASE(wallet_duplicated_preset_inputs_test, TestChain100Setup)
     BOOST_CHECK(!CreateTransaction(*wallet, recipients, /*change_pos=*/std::nullopt, coin_control));
 }
 
+BOOST_FIXTURE_TEST_CASE(group_outputs_full_final_group_is_kept, TestChain100Setup)
+{
+    CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+    auto wallet = CreateSyncedWallet(*m_node.chain, WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain()), coinbaseKey);
+
+    const CScript script{GetScriptForDestination(PKHash{coinbaseKey.GetPubKey()})};
+    FastRandomContext rng{};
+    const CoinSelectionParams params{rng, /*change_output_size=*/0, /*change_spend_size=*/0, /*min_change_target=*/0,
+                                     CFeeRate{0}, CFeeRate{0}, CFeeRate{0}, /*tx_noinputs_size=*/0, /*avoid_partial=*/true};
+    const CoinEligibilityFilter filter{0, 0, 0};
+    const std::vector<SelectionFilter> filters{SelectionFilter{filter}};
+
+    // Number of groups that are selectable when all coins pay to one script.
+    auto selectable_groups = [&](size_t num_coins) {
+        CoinsResult coins;
+        for (size_t i = 0; i < num_coins; ++i) {
+            uint256 h{};
+            *h.begin() = static_cast<unsigned char>(i + 1);
+            const COutput out{COutPoint{Txid::FromUint256(h), 0}, CTxOut{COIN, script}, /*depth=*/1, /*input_bytes=*/68,
+                              /*solvable=*/true, /*safe=*/true, /*time=*/0, /*from_me=*/true, CAmount{0}};
+            coins.Add(OutputType::UNKNOWN, out);
+        }
+        std::vector<OutputGroup> discarded;
+        auto groups = GroupOutputs(*wallet, coins, params, filters, discarded);
+        return groups[filter].all_groups.mixed_group.size();
+    };
+
+    // A single full group is selectable.
+    BOOST_CHECK_EQUAL(selectable_groups(100), 1U);
+    // Two full groups are both selectable.
+    BOOST_CHECK_EQUAL(selectable_groups(200), 2U);
+    // A trailing partial group is still excluded.
+    BOOST_CHECK_EQUAL(selectable_groups(101), 1U);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 } // namespace wallet
