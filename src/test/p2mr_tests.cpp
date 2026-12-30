@@ -247,8 +247,32 @@ BOOST_AUTO_TEST_CASE(address)
     CTxDestination extracted;
     BOOST_CHECK(ExtractDestination(script, extracted));
     BOOST_CHECK_EQUAL(EncodeDestination(extracted), address);
-    // Other sizes of witness v2 programs are not P2MR.
-    BOOST_CHECK(Solver(CScript{} << OP_2 << std::vector<unsigned char>(20), solutions) == TxoutType::WITNESS_UNKNOWN);
+    // Other sizes of witness v2 programs are not P2MR: they are unknown witness programs.
+    for (const size_t size : {2, 20, 31, 33, 40}) {
+        const CScript other{CScript{} << OP_2 << std::vector<unsigned char>(size, 0x42)};
+        BOOST_CHECK_MESSAGE(Solver(other, solutions) == TxoutType::WITNESS_UNKNOWN, "program size " << size);
+        CTxDestination other_dest;
+        BOOST_CHECK_MESSAGE(ExtractDestination(other, other_dest), "program size " << size);
+        BOOST_CHECK_MESSAGE(std::holds_alternative<WitnessUnknown>(other_dest), "program size " << size);
+        BOOST_CHECK_MESSAGE(GetScriptForDestination(other_dest) == other, "program size " << size);
+        BOOST_CHECK_MESSAGE(GetScriptForDestination(DecodeDestination(EncodeDestination(other_dest))) == other, "program size " << size);
+    }
+    // A 32-byte witness v2 program is P2MR, with the address prefix of every network.
+    const std::vector<std::pair<ChainType, std::string>> prefixes{
+        {ChainType::MAIN, "bc1z"},
+        {ChainType::TESTNET4, "tb1z"},
+        {ChainType::SIGNET, "tb1z"},
+        {ChainType::REGTEST, "bcrt1z"},
+    };
+    for (const auto& [chain, hrp] : prefixes) {
+        SelectParams(chain);
+        const CTxDestination p2mr_dest{WitnessUnknown{2, std::vector<unsigned char>(32, 0x42)}};
+        const std::string p2mr_address{EncodeDestination(p2mr_dest)};
+        BOOST_CHECK_MESSAGE(p2mr_address.rfind(hrp, 0) == 0, p2mr_address);
+        const CScript p2mr_script{GetScriptForDestination(DecodeDestination(p2mr_address))};
+        BOOST_CHECK(p2mr_script == GetScriptForDestination(p2mr_dest));
+        BOOST_CHECK(Solver(p2mr_script, solutions) == TxoutType::WITNESS_V2_P2MR);
+    }
     SelectParams(ChainType::REGTEST);
 }
 
