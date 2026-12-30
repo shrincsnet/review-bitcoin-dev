@@ -1017,7 +1017,8 @@ void DiscourageFeeSniping(CMutableTransaction& tx, FastRandomContext& rng_fast,
     // now we ensure code won't be written that makes assumptions about
     // nLockTime that preclude a fix later.
     if (IsCurrentForAntiFeeSniping(chain, block_hash)) {
-        tx.nLockTime = block_height;
+        // Heights at or above LOCKTIME_THRESHOLD would be read as timestamps, so cap the height.
+        tx.nLockTime = std::min(block_height, static_cast<int>(LOCKTIME_THRESHOLD - 1));
 
         // Secondly occasionally randomly pick a nLockTime even further back, so
         // that transactions that are delayed after signing for whatever reason,
