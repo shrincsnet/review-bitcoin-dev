@@ -84,13 +84,16 @@ class ShrincsKey:
         self.seckey, self.pubkey = result
         self.counter = 0
 
-    def sign(self, msg, *, stateless=False):
-        """Sign msg with an empty context, statefully unless asked or out of leaves."""
+    def sign(self, msg, *, stateless=False, opt_rand=None):
+        """Sign msg with an empty context, statefully unless asked or out of leaves.
+
+        opt_rand is the optional 16-byte randomness of a hedged stateless signature.
+        With None, the signature is deterministic."""
         counter = None
         if not stateless:
             counter = self.counter
             self.counter += 1
-        sig = shrincs.shrincs_sign(msg, b"", self.seckey, counter, None)
+        sig = shrincs.shrincs_sign(msg, b"", self.seckey, counter, opt_rand)
         assert isinstance(sig, bytes)
         return sig
 

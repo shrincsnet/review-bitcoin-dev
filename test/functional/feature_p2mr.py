@@ -299,6 +299,16 @@ class P2MRTest(BitcoinTestFramework):
         def changed(stack, change):
             return lambda s: [change(stack(s)[0])]
 
+        def hedged_stateless(s):
+            """A hedged stateless SHRINCS signature. Signatures made without opt_rand and
+            with two distinct 16-byte opt_rand values must all differ."""
+            sighash = s.sighash(ALL, SH)
+            deterministic = s1.sign(sighash, stateless=True)
+            hedged1 = s1.sign(sighash, stateless=True, opt_rand=bytes([1]) * 16)
+            hedged2 = s1.sign(sighash, stateless=True, opt_rand=bytes([2]) * 16)
+            assert len({deterministic, hedged1, hedged2}) == 3
+            return [hedged1 + bytes([ALL])]
+
         def hybrid_parts(s):
             sig = hybrid()(s)[0]
             return sig[:p521.SIGNATURE_SIZE], sig[p521.SIGNATURE_SIZE:-1]
@@ -308,6 +318,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("SHRINCS, stateful", "pqc_shrincs", shrincs()),
             Case("SHRINCS, stateful, balanced tree", "pqc_shrincs2", shrincs(s2)),
             Case("SHRINCS, stateless", "pqc_shrincs", shrincs(stateless=True)),
+            Case("SHRINCS, stateless, hedged with opt_rand", "pqc_shrincs", hedged_stateless),
             Case("SHRINCS, SIGHASH_NONE", "pqc_shrincs", shrincs(hash_type=SIGHASH_NONE)),
             Case("SHRINCS, SIGHASH_SINGLE|ANYONECANPAY", "pqc_shrincs", shrincs(hash_type=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY)),
             Case("SHRINCS, with an annex", "pqc_shrincs", shrincs(), nonstandard=NONSTD_WITNESS, annex=b"\x50annex"),
