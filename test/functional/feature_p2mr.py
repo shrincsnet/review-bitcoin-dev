@@ -212,6 +212,8 @@ class P2MRTest(BitcoinTestFramework):
         k_shrincs1 = pqc_shrincs_pubkey(self.shrincs1)
         k_shrincs2 = pqc_shrincs_pubkey(self.shrincs2)
         k_hybrid = pqc_hybrid_pubkey(self.shrincs2, self.p521_pubkey1)
+        # A second hybrid key whose P-521 key differs from the first one's.
+        k_hybrid_b = pqc_hybrid_pubkey(self.shrincs1, self.p521_pubkey2)
         k_hybrid3 = pqc_hybrid_secp256k1_pubkey(self.shrincs3, self.p521_pubkey1, self.secp_pubkey1)
         # A secp256k1 X coordinate that is not on the curve: it is not below the field size.
         bad_secp = b"\xff" * 32
@@ -226,6 +228,7 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_hybrid", CScript([k_hybrid, OP_CHECKSIG]), pqc),
             ("pqc_2of3", CScript([k_shrincs1, OP_CHECKSIG, k_hybrid, OP_CHECKSIGADD, k_shrincs2, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), pqc),
             ("pqc_not", CScript([k_shrincs1, OP_CHECKSIG, OP_NOT]), pqc),
+            ("pqc_hybrid_2keys", CScript([k_hybrid, OP_CHECKSIGVERIFY, k_hybrid_b, OP_CHECKSIG]), pqc),
             ("pqc_hybrid3", CScript([k_hybrid3, OP_CHECKSIG]), pqc),
             ("pqc_hybrid3_2of3", CScript([k_shrincs1, OP_CHECKSIG, k_hybrid3, OP_CHECKSIGADD, k_hybrid, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), pqc),
             ("pqc_hybrid3_not", CScript([k_hybrid3, OP_CHECKSIG, OP_NOT]), pqc),
@@ -306,6 +309,9 @@ class P2MRTest(BitcoinTestFramework):
         cases = [
             # The PQC leaf version, SHRINCS keys.
             Case("SHRINCS, stateful", "pqc_shrincs", shrincs()),
+            # Changes a high bit (0x10 of byte 5) of the Merkle branch node at index 4, a later node than the first.
+            Case("SHRINCS, high bit of a later Merkle branch node changed", "pqc_shrincs", shrincs(), ERR_MISMATCH,
+                 control=lambda c: c[:134] + bytes([c[134] ^ 0x10]) + c[135:]),
             Case("SHRINCS, stateful, balanced tree", "pqc_shrincs2", shrincs(s2)),
             Case("SHRINCS, stateless", "pqc_shrincs", shrincs(stateless=True)),
             Case("SHRINCS, SIGHASH_NONE", "pqc_shrincs", shrincs(hash_type=SIGHASH_NONE)),
@@ -343,6 +349,13 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid, signed as for a SHRINCS key", "pqc_hybrid", hybrid(key_version=SH), ERR_P521),
             Case("hybrid, no hash type", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-2] + b"\xff"), ERR_HASHTYPE),
             Case("hybrid, hash type 0", "pqc_hybrid", changed(hybrid(), lambda sig: sig[:-1] + b"\x00"), ERR_HASHTYPE),
+            # Two hybrid keys with distinct P-521 keys in one script. The signature of the second key is below the first one's.
+            Case("two hybrid keys, distinct P-521 keys", "pqc_hybrid_2keys",
+                 lambda s: [sign_pqc_hybrid(s1, e2, s.sighash(ALL, HY), ALL)] + [sign_pqc_hybrid(s2, e1, s.sighash(ALL, HY), ALL)]),
+            Case("two hybrid keys, P-521 key of the first used for the second", "pqc_hybrid_2keys",
+                 lambda s: [sign_pqc_hybrid(s1, e1, s.sighash(ALL, HY), ALL)] + [sign_pqc_hybrid(s2, e1, s.sighash(ALL, HY), ALL)], ERR_P521),
+            Case("two hybrid keys, P-521 signature of the second changed", "pqc_hybrid_2keys",
+                 lambda s: [flip(sign_pqc_hybrid(s1, e2, s.sighash(ALL, HY), ALL), 100)] + [sign_pqc_hybrid(s2, e1, s.sighash(ALL, HY), ALL)], ERR_P521),
             # The PQC leaf version, SHRINCS+P-521+secp256k1 keys (type 0x07).
             Case("hybrid secp256k1, stateful", "pqc_hybrid3", hybrid3()),
             Case("hybrid secp256k1, stateless: the largest signature", "pqc_hybrid3", hybrid3(stateless=True)),
