@@ -231,6 +231,26 @@ BOOST_AUTO_TEST_CASE(p521_signature_cache_entry)
     BOOST_CHECK(entry96 != entry96_other);
 }
 
+BOOST_AUTO_TEST_CASE(signature_cache_entry_message_split)
+{
+    // The same bytes, split differently between the message and the signature, must not
+    // give the same cache entry: the size of the message is part of the entry.
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const std::vector<unsigned char> shrincs_pubkey(shrincs::PUBKEY_SIZE, 2);
+    const std::vector<unsigned char> p521_pubkey(p521::PUBKEY_SIZE, 2);
+    std::vector<unsigned char> bytes(200, 7);
+    for (size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<unsigned char>(i);
+    const std::span<const unsigned char> all{bytes};
+
+    uint256 shrincs_a, shrincs_b, p521_a, p521_b;
+    cache.ComputeEntryShrincs(shrincs_a, all.first(32), all.subspan(32), shrincs_pubkey);
+    cache.ComputeEntryShrincs(shrincs_b, all.first(64), all.subspan(64), shrincs_pubkey);
+    BOOST_CHECK(shrincs_a != shrincs_b);
+    cache.ComputeEntryP521(p521_a, all.first(32), all.subspan(32), p521_pubkey);
+    cache.ComputeEntryP521(p521_b, all.first(64), all.subspan(64), p521_pubkey);
+    BOOST_CHECK(p521_a != p521_b);
+}
+
 BOOST_AUTO_TEST_CASE(address)
 {
     // The example address of BIP 360.
@@ -268,7 +288,7 @@ BOOST_AUTO_TEST_CASE(tripwire)
     const CScript script{GetP2MRTripwireScript(P2MR_TRIPWIRE_NUMS_KEY)};
     BOOST_CHECK_EQUAL(script.size(), 34U);
     BOOST_CHECK_EQUAL(script[0], OP_2);
-    for (const auto chain : {ChainType::MAIN, ChainType::TESTNET4, ChainType::SIGNET, ChainType::REGTEST}) {
+    for (const auto chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::TESTNET4, ChainType::SIGNET, ChainType::REGTEST}) {
         const auto params{CreateChainParams(*m_node.args, chain)};
         BOOST_CHECK(std::ranges::equal(params->GetConsensus().p2mr_tripwire_script, script));
         // P2MR is not active on any network by default.
