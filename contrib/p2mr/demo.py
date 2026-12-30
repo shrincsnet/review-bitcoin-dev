@@ -73,11 +73,17 @@ def main():
         except json.JSONDecodeError:
             return out.stdout.strip()
 
-    def next_block():
+    def block_count():
         height = cli("getblockcount")
+        if not isinstance(height, int) or isinstance(height, bool):
+            sys.exit(f"bitcoin-cli getblockcount returned {height!r}, expected an integer")
+        return height
+
+    def next_block():
+        height = block_count()
         if args.mine_cmd:
             subprocess.run(args.mine_cmd, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while cli("getblockcount") == height:
+        while block_count() == height:
             time.sleep(1)
 
     tripwire = cli("getp2mrtripwireinfo")
