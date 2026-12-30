@@ -73,6 +73,20 @@
   },
   {
     "exec": "./bitcoin-util",
+    "args": ["-regtest", "-signetblocktime=150", "getchainparams"],
+    "return_code": 0,
+    "output_cmp": "getchainparams-regtest.json",
+    "description": "-signetblocktime is ignored on regtest, so the parameters are unchanged"
+  },
+  {
+    "exec": "./bitcoin-util",
+    "args": ["-regtest", "-signetblocktime=11", "getchainparams"],
+    "return_code": 0,
+    "output_cmp": "getchainparams-regtest.json",
+    "description": "-signetblocktime is not validated on regtest, so the parameters are unchanged"
+  },
+  {
+    "exec": "./bitcoin-util",
     "args": ["getchainparams", "extra_arg"],
     "return_code": 1,
     "error_txt": "getchainparams does not take arguments",
