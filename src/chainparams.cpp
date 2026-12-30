@@ -183,6 +183,14 @@ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, c
 
 void SelectParams(const ChainType chain)
 {
+    // Base params must be selected first: this also selects the config network,
+    // which CreateChainParams needs in order to see section-specific settings.
     SelectBaseParams(chain);
-    globalChainParams = CreateChainParams(gArgs, chain);
+    try {
+        globalChainParams = CreateChainParams(gArgs, chain);
+    } catch (...) {
+        // Keep base params consistent with the chain params that stay active.
+        if (globalChainParams) SelectBaseParams(globalChainParams->GetChainType());
+        throw;
+    }
 }
