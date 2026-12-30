@@ -14,11 +14,13 @@ With TEST_DUMP_DIR set, the spends are also written to
 $TEST_DUMP_DIR/p2mr_script_vectors.json, the input of the p2mr_tests unit test.
 """
 from collections import namedtuple
+import hashlib
 import json
 import os
 import sys
 
 from test_framework.crypto import p521
+from test_framework.crypto import shrincs as shrincs_crypto
 from test_framework.messages import (
     COutPoint,
     CTransaction,
@@ -198,7 +200,17 @@ class P2MRTest(BitcoinTestFramework):
         assert_raises_rpc_error(-26, mempool_error or error, node.sendrawtransaction, tx.serialize().hex())
         assert_raises_rpc_error(-25, error, node.generateblock, ANYONE, [tx.serialize().hex()], called_by_framework=True)
 
+    def check_shrincs_keygen_bounds(self):
+        """Key generation refuses unknown shapes and balanced depths above 64, before doing any tree work."""
+        self.log.info("Check that SHRINCS key generation rejects invalid structures")
+        seed = hashlib.sha384(b"keygen bounds").digest()
+        for shape, depth in [(2, 5), (255, 5), (1, 65), (1, 255)]:
+            result = shrincs_crypto.shrincs_keygen(seed, bytes([shape, depth]))
+            assert isinstance(result, shrincs_crypto.Err), f"shape {shape}, depth {depth} was accepted"
+            assert isinstance(result.error, shrincs_crypto.InvalidFxmssStructure), f"shape {shape}, depth {depth}: {result.error}"
+
     def make_keys(self):
+        self.check_shrincs_keygen_bounds()
         self.log.info("Generate SHRINCS and P-521 keys")
         self.shrincs1 = ShrincsKey(b"one", depth=60)
         self.shrincs2 = ShrincsKey(b"two", balanced=True, depth=5)
