@@ -214,6 +214,64 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
     BOOST_CHECK_GE(valid, 4U);
 }
 
+// Script semantics in both leaf versions, checked on spends built here: none of them needs a real signature.
+BOOST_AUTO_TEST_CASE(script_semantics)
+{
+    using Items = std::vector<std::vector<unsigned char>>;
+    const auto run = [](uint8_t leaf_version, const CScript& script, const Items& items) {
+        std::vector<unsigned char> control{static_cast<unsigned char>(leaf_version | 1)};
+        control.insert(control.end(), 32, 0x11);
+        const uint256 leaf_hash{ComputeTapleafHash(leaf_version, script)};
+        const auto root{ComputeP2MRMerkleRoot(control, leaf_hash)};
+        const CTxOut prevout{100000, CScript{} << OP_2 << std::vector<unsigned char>(root.begin(), root.end())};
+        CMutableTransaction mtx;
+        mtx.version = 2;
+        mtx.vin.resize(1);
+        mtx.vout.emplace_back(1000, CScript{});
+        auto& stack{mtx.vin[0].scriptWitness.stack};
+        stack = items;
+        stack.emplace_back(script.begin(), script.end());
+        stack.push_back(control);
+        return ScriptResult(CTransaction{mtx}, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR);
+    };
+    const uint8_t pqc{static_cast<uint8_t>(P2MR_LEAF_PQC)};
+    const uint8_t ecc{static_cast<uint8_t>(P2MR_LEAF_ECC)};
+    const std::string unbalanced{ScriptErrorString(SCRIPT_ERR_UNBALANCED_CONDITIONAL)};
+    const std::string pubkey_size{"Public key of a known type has the wrong size"};
+    const std::string eval_false{ScriptErrorString(SCRIPT_ERR_EVAL_FALSE)};
+
+    // Unbalanced conditionals fail in both leaf versions.
+    for (const uint8_t version : {pqc, ecc}) {
+        BOOST_CHECK(run(version, CScript{} << OP_1 << OP_IF << OP_1, {}) == unbalanced);
+        BOOST_CHECK(run(version, CScript{} << OP_1 << OP_ELSE << OP_1, {}) == unbalanced);
+        BOOST_CHECK(run(version, CScript{} << OP_1 << OP_ENDIF, {}) == unbalanced);
+    }
+
+    // A stack element that starts with 0x50 is not an annex when it is not the last element.
+    BOOST_CHECK(!run(pqc, CScript{} << OP_DROP << OP_TRUE, {{0x50}}));
+
+    // Small-integer opcodes as the public key: types 0x01, 0x03 and 0x07 with a wrong size.
+    for (const opcodetype op : {OP_1, OP_3, OP_7}) {
+        BOOST_CHECK(run(pqc, CScript{} << op << OP_CHECKSIG, {{}}) == pubkey_size);
+    }
+    // Other bytes are unknown key types: a non-empty signature passes, an empty one does not.
+    for (const opcodetype op : {OP_4, OP_16}) {
+        BOOST_CHECK(!run(pqc, CScript{} << op << OP_CHECKSIG, {{0x01}}));
+        BOOST_CHECK(run(pqc, CScript{} << op << OP_CHECKSIG, {{}}) == eval_false);
+    }
+
+    // OP_CHECKSIGADD with the largest 4-byte counter gives the 5-byte number 2147483648.
+    const std::vector<unsigned char> counter{0xff, 0xff, 0xff, 0x7f};
+    const std::vector<unsigned char> expected{0x00, 0x00, 0x00, 0x80, 0x00};
+    std::vector<unsigned char> pqc_key{0x02};
+    pqc_key.resize(33, 0x00);
+    const std::vector<unsigned char> ecc_key(32, 0x00);
+    BOOST_CHECK(!run(pqc, CScript{} << pqc_key << OP_CHECKSIGADD << expected << OP_EQUAL, {{0x01}, counter}));
+    BOOST_CHECK(!run(ecc, CScript{} << ecc_key << OP_CHECKSIGADD << expected << OP_EQUAL, {{0x01}, counter}));
+    // An empty signature leaves the counter as it is.
+    BOOST_CHECK(run(pqc, CScript{} << pqc_key << OP_CHECKSIGADD << expected << OP_EQUAL, {{}, counter}) == eval_false);
+}
+
 BOOST_AUTO_TEST_CASE(p521_signature_cache_entry)
 {
     // A P-521 signature in a hybrid signature signs more than the signature message, so
