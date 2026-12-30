@@ -17,6 +17,9 @@ P-521 + secp256k1 signature, back to the wallet. Between the steps it waits for 
 
 WARNING: the keys come from fixed strings and the signers are the test-only ones
 of the functional test framework. Do not use this on a network of value.
+The signers keep no state on disk, so running the demo again restarts every
+SHRINCS counter at zero and re-signs with the same stateful leaf, which a real
+SHRINCS key must never do.
 """
 import argparse
 import json
