@@ -8,6 +8,7 @@
 #include <crypto/p521.h>
 #include <crypto/sha512.h>
 #include <crypto/shrincs.h>
+#include <key.h>
 #include <key_io.h>
 #include <policy/policy.h>
 #include <primitives/transaction.h>
@@ -114,6 +115,14 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
     const auto secp256k1_pubkey{ParseHex(keys["secp256k1_pubkey"].get_str())};
     const auto p521_pubkey{ParseHex(keys["p521_pubkey"].get_str())};
     const auto shrincs_pubkey{ParseHex(keys["shrincs_pubkey"].get_str())};
+    // The exported secp256k1 secret key derives the exported x-only public key.
+    const auto secp256k1_seckey{ParseHex(keys["secp256k1_seckey"].get_str())};
+    BOOST_REQUIRE_EQUAL(secp256k1_seckey.size(), 32U);
+    CKey secp256k1_key;
+    secp256k1_key.Set(secp256k1_seckey.begin(), secp256k1_seckey.end(), /*fCompressedIn=*/true);
+    BOOST_REQUIRE(secp256k1_key.IsValid());
+    const XOnlyPubKey derived_xonly{secp256k1_key.GetPubKey()};
+    BOOST_CHECK_EQUAL(HexStr(std::span<const unsigned char>{derived_xonly.data(), derived_xonly.size()}), keys["secp256k1_pubkey"].get_str());
     // Public keys go strongest first.
     std::vector<unsigned char> pqc_key{P2MR_PQC_KEY_HYBRID_SECP256K1};
     pqc_key.insert(pqc_key.end(), shrincs_pubkey.begin(), shrincs_pubkey.end());
