@@ -58,6 +58,7 @@ from test_framework.script import (
     OP_1,
     OP_2,
     OP_CHECKMULTISIG,
+    OP_CHECKMULTISIGVERIFY,
     OP_CHECKSIG,
     OP_CHECKSIGADD,
     OP_CHECKSIGVERIFY,
@@ -244,6 +245,9 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_push", CScript([bytes(MAX_PQC_SCRIPT_ELEMENT_SIZE), OP_DROP, OP_TRUE]), pqc),
             ("pqc_long_push", CScript([bytes(MAX_PQC_SCRIPT_ELEMENT_SIZE + 1), OP_DROP, OP_TRUE]), pqc),
             ("pqc_checkmultisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG, OP_DROP, OP_TRUE]), pqc),
+            ("pqc_checkmultisigverify", CScript([OP_CHECKMULTISIGVERIFY, OP_TRUE]), pqc),
+            ("pqc_hybrid3_bad_secp_not", CScript([k_hybrid3_bad_secp, OP_CHECKSIG, OP_NOT]), pqc),
+            ("pqc_hybrid3_bad_secp_2of3", CScript([k_shrincs1, OP_CHECKSIG, k_hybrid3_bad_secp, OP_CHECKSIGADD, k_hybrid, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), pqc),
             ("pqc_op_success", CScript(b"\x50"), pqc),
             ("ecc_p521", CScript([self.p521_pubkey1, OP_CHECKSIG]), ecc),
             ("ecc_2of2", CScript([self.p521_pubkey1, OP_CHECKSIGVERIFY, self.p521_pubkey2, OP_CHECKSIG]), ecc),
@@ -259,6 +263,8 @@ class P2MRTest(BitcoinTestFramework):
             ("ecc_empty_key", CScript([b"", OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_drop", CScript([OP_DROP, OP_TRUE]), ecc),
             ("ecc_true", CScript([OP_TRUE]), ecc),
+            ("ecc_checkmultisigverify", CScript([OP_CHECKMULTISIGVERIFY, OP_TRUE]), ecc),
+            ("ecc_hybrid_bad_secp_not", CScript([e_hybrid_bad_secp, OP_CHECKSIG, OP_NOT]), ecc),
             ("tapscript", CScript([OP_0]), 0xc0),
             ("unknown_leaf_version", CScript([OP_0]), 0xc6),
         ])
@@ -411,6 +417,16 @@ class P2MRTest(BitcoinTestFramework):
             Case("push of 6001 bytes", "pqc_long_push", lambda s: [], ERR_PUSH_SIZE),
             Case("OP_CHECKMULTISIG", "pqc_checkmultisig", lambda s: [], ERR_CHECKMULTISIG),
             Case("OP_SUCCESS", "pqc_op_success", lambda s: [], nonstandard=NONSTD_OP_SUCCESS),
+            # With OP_SUCCESSx the script is not run, so the limit of 1000 initial stack items does not apply.
+            Case("OP_SUCCESS, 1001 initial stack items", "pqc_op_success", lambda s: [b""] * 1001, nonstandard=NONSTD_OP_SUCCESS),
+            Case("OP_CHECKMULTISIGVERIFY, 0 of 0 stack", "pqc_checkmultisigverify", lambda s: [b"", b"", b""], ERR_CHECKMULTISIG),
+            Case("OP_CHECKMULTISIGVERIFY, empty stack", "pqc_checkmultisigverify", lambda s: [], ERR_CHECKMULTISIG),
+            Case("OP_CHECKMULTISIGVERIFY, 0 of 0 stack, ECC leaf version", "ecc_checkmultisigverify", lambda s: [b"", b"", b""], ERR_CHECKMULTISIG, ecc=True),
+            Case("OP_CHECKMULTISIGVERIFY, empty stack, ECC leaf version", "ecc_checkmultisigverify", lambda s: [], ERR_CHECKMULTISIG, ecc=True),
+            # An empty signature makes the check false: the key is not validated.
+            Case("hybrid secp256k1, invalid secp256k1 key, empty signature, negated", "pqc_hybrid3_bad_secp_not", lambda s: [b""]),
+            Case("2 of 3, invalid secp256k1 key with an empty signature", "pqc_hybrid3_bad_secp_2of3", lambda s: hybrid()(s) + [b""] + shrincs()(s)),
+            Case("P-521+secp256k1, invalid secp256k1 key, empty signature, negated", "ecc_hybrid_bad_secp_not", lambda s: [b""], ecc=True),
             # The ECC leaf version.
             Case("P-521", "ecc_p521", ecc(), ecc=True),
             Case("P-521, SIGHASH_ALL", "ecc_p521", ecc(hash_type=ALL), ecc=True),
