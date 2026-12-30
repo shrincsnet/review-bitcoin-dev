@@ -28,6 +28,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -53,6 +54,27 @@ std::optional<std::string> OptionalString(const UniValue& value)
     return value.get_str();
 }
 
+/** Whether the first input reveals a leaf script that pushes a key type containing SHRINCS
+ *  (plain SHRINCS 0x01, hybrid 0x03, hybrid with secp256k1 0x07), and supplies a non-empty signature. */
+bool SpendsWithShrincsSignature(const CTransaction& tx)
+{
+    auto stack{tx.vin[0].scriptWitness.stack};
+    if (stack.size() >= 2 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) stack.pop_back();
+    if (stack.size() < 3) return false;
+    const bool has_signature{std::any_of(stack.begin(), stack.end() - 2, [](const auto& elem) { return !elem.empty(); })};
+    if (!has_signature) return false;
+    const auto& leaf{stack[stack.size() - 2]};
+    const CScript script{leaf.begin(), leaf.end()};
+    CScript::const_iterator pc{script.begin()};
+    opcodetype opcode;
+    std::vector<unsigned char> data;
+    while (pc < script.end()) {
+        if (!script.GetOp(pc, opcode, data)) return false;
+        if (!data.empty() && (data[0] == 0x01 || data[0] == 0x03 || data[0] == 0x07)) return true;
+    }
+    return false;
+}
+
 const script_verify_flags CONSENSUS_FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY | SCRIPT_VERIFY_CHECKSEQUENCEVERIFY | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_NULLDUMMY | SCRIPT_VERIFY_TAPROOT};
 } // namespace
 
@@ -61,7 +83,7 @@ const script_verify_flags CONSENSUS_FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_DER
 BOOST_AUTO_TEST_CASE(script_vectors)
 {
     const UniValue vectors{read_json(json_tests::p2mr_script_vectors)};
-    size_t valid{0}, ecc{0};
+    size_t valid{0}, ecc{0}, shrincs{0};
     for (const UniValue& vec : vectors.getValues()) {
         const std::string comment{vec["comment"].get_str()};
         CMutableTransaction mtx;
@@ -74,6 +96,7 @@ BOOST_AUTO_TEST_CASE(script_vectors)
         const bool is_ecc{vec["ecc"].get_bool()};
         valid += !error;
         ecc += is_ecc;
+        shrincs += !error && !is_ecc && SpendsWithShrincsSignature(tx);
 
         // Where P2MR is not active, anyone can spend the output, in a block only.
         BOOST_CHECK_MESSAGE(!ScriptResult(tx, prevout, CONSENSUS_FLAGS), comment);
@@ -102,6 +125,8 @@ BOOST_AUTO_TEST_CASE(script_vectors)
     BOOST_CHECK_GE(vectors.size(), 80U);
     BOOST_CHECK_GE(valid, 25U);
     BOOST_CHECK_GE(ecc, 20U);
+    // Successful spends that verify a non-empty SHRINCS signature must stay covered.
+    BOOST_CHECK_GE(shrincs, 16U);
 }
 
 // The vectors for other implementations of the key types with a secp256k1 part. They come
