@@ -655,6 +655,42 @@ class P2MRTest(BitcoinTestFramework):
             raise SkipTest("the SHRINCS signer needs Python 3.11 or later")
 
     def run_test(self):
+        self.run_main_test()
+        self.test_non_activating_node_split()
+
+    def test_non_activating_node_split(self):
+        """Node 2 never activates P2MR, so it mines a garbage witness-v2 spend that nodes 0 and 1 refuse."""
+        self.log.info("Non-activating node mines a garbage witness-v2 spend that activated nodes reject")
+        node0, node1, node2 = self.nodes
+        # Get a mature coin for the wallet.
+        self.generate(self.wallet, 1, sync_fun=self.sync_blocks)
+        self.generate(node0, 100, sync_fun=self.sync_blocks)
+        assert node0.getblockcount() >= ACTIVATION_HEIGHT
+
+        # A witness-v2 output: nodes that never activated P2MR treat it as anyone-can-spend.
+        v2_script = CScript([OP_2, bytes(32)])
+        (outpoint, _), = self.fund([v2_script])
+        self.confirm()
+        tips = [node.getbestblockhash() for node in self.nodes]
+        assert_equal(len(set(tips)), 1)
+
+        tx = CTransaction()
+        tx.version = 2
+        tx.vin = [CTxIn(outpoint, nSequence=0xfffffffd)]
+        tx.vout = [CTxOut(AMOUNT - FEE, self.wallet.get_output_script())]
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [b"garbage"]
+
+        block_hash = self.generateblock(node2, ANYONE, [tx.serialize().hex()], sync_fun=self.no_op)["hash"]
+        assert_equal(node2.getbestblockhash(), block_hash)
+        block_hex = node2.getblock(block_hash, 0)
+
+        for node in (node0, node1):
+            assert node.submitblock(block_hex) is not None
+            assert_equal(node.getbestblockhash(), tips[0])
+        assert_equal(node2.getbestblockhash(), block_hash)
+
+    def run_main_test(self):
         node = self.nodes[0]
         self.wallet = MiniWallet(node)
         self.make_keys()
