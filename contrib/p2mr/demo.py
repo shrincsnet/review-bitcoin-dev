@@ -73,9 +73,10 @@ def main():
         except json.JSONDecodeError:
             return out.stdout.strip()
 
-    def next_block():
-        height = cli("getblockcount")
-        if args.mine_cmd:
+    def next_block(height):
+        # height is the chain height from before the step's transactions were
+        # broadcast. If a block has arrived since, do not make another one.
+        if args.mine_cmd and cli("getblockcount") == height:
             subprocess.run(args.mine_cmd, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         while cli("getblockcount") == height:
             time.sleep(1)
@@ -113,6 +114,7 @@ def main():
         del signers["p521_secp256k1"]
 
     # One payment per leaf to spend through.
+    height = cli("getblockcount")
     outpoints = []
     for _ in signers:
         txid = cli("sendtoaddress", address, f"{AMOUNT / 100_000_000:.8f}")
@@ -121,10 +123,11 @@ def main():
         outpoints.append(COutPoint(int(txid, 16), n))
         print(f"Paid {AMOUNT} sat to it in {txid}")
     print("Waiting for a block")
-    next_block()
+    next_block(height)
 
     spent = CTxOut(AMOUNT, tree.scriptPubKey)
     back = bytes.fromhex(cli("getaddressinfo", cli("getnewaddress"))["scriptPubKey"])
+    height = cli("getblockcount")
     txids = []
     for (name, signer), outpoint in zip(signers.items(), outpoints):
         leaf = tree.leaves[name]
@@ -139,7 +142,7 @@ def main():
         txids.append(txid)
         print(f"Spent through the {name} leaf in {txid}: a {len(sig)}-byte signature, {tx.get_vsize()} vbytes")
     print("Waiting for a block")
-    next_block()
+    next_block(height)
     for txid in txids:
         confirmations = cli("gettransaction", txid)["confirmations"]
         assert confirmations >= 1, f"{txid} is not in a block"
