@@ -162,6 +162,11 @@ def main():
     add("invalid: ECC 98-byte key, signed with key_version 0", "ecc", SIGHASH_DEFAULT,
         lambda m: chained(sighash0, pqc=False), ERR_SECP256K1)
 
+    # Each PQC row is signed statefully, so its counter must be distinct and in order.
+    state_ctrs = [v["shrincs_state_ctr"] for v in vectors if "shrincs_state_ctr" in v]
+    assert len(set(state_ctrs)) == len(state_ctrs), "duplicate shrincs_state_ctr values: %r" % (state_ctrs,)
+    assert state_ctrs == list(range(len(state_ctrs))), "unexpected shrincs_state_ctr values: %r" % (state_ctrs,)
+
     out = {
         "comment": "P2MR secp256k1 hybrid key types, see doc/p2mr-pqc.md. Written by contrib/p2mr/gen_hybrid_secp256k1_vectors.py. "
                    "Byte strings are hex. prevouts are serialized CTxOuts (8-byte LE amount, scriptPubKey with its size). "
