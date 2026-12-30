@@ -253,7 +253,22 @@ through a SHRINCS leaf, a SHRINCS+P-521 leaf, a SHRINCS+P-521+secp256k1 leaf, a
 P-521 leaf and a P-521+secp256k1 leaf, with the test-only signers of the
 functional test framework:
 
-    contrib/p2mr/demo.py --cli="build/bin/bitcoin-cli -datadir=<dir>"
+    contrib/p2mr/demo.py --cli="build/bin/bitcoin-cli -datadir=<dir>" [--mine-cmd=<command>]
+
+Between the steps the demo waits for a block, or runs `--mine-cmd` to make one
+(for example a call to the signet miner). If the Tripwire has tripped, the demo
+drops the two ECC leaves (P-521 and P-521+secp256k1) and funds and spends only
+the three PQC leaves.
+
+**SHRINCS state.** The demo derives its keys from fixed strings and keeps no
+signing state on disk. A second run starts every SHRINCS counter at zero again
+and signs a different message with the same stateful leaf, which a SHRINCS key
+must never do: reusing a counter for different messages weakens the key. A real
+signer has to store the counter durably and advance it before each signature
+(or sign statelessly). The reference signer in
+`test/functional/test_framework/crypto/shrincs.py` does neither, and its
+reference to "On Managing State" means the state-management section of the
+[SHRINCS specification][shrincs].
 
 ## Test vectors for other implementations
 
