@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -58,11 +59,56 @@ AMOUNT = 100_000
 FEE = 10_000
 
 
+def block_height(value):
+    """Return a getblockcount reply if it is an integer; exit otherwise.
+
+    bool is a subclass of int (True == 1), so isinstance() would let a JSON
+    true through: compare the type exactly.
+    """
+    if type(value) is not int:
+        sys.exit(f"getblockcount returned {value!r}, which is not an integer block height")
+    return value
+
+
+def kill_group(proc):
+    """Kill the process group of a child started with start_new_session=True, if it still runs."""
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+
+
+def run_mine_cmd(command, children):
+    """Run the mining command in its own process group, and stop it if we are interrupted."""
+    proc = subprocess.Popen(command, shell=True, start_new_session=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    children.append(proc)
+    try:
+        returncode = proc.wait()
+    finally:
+        kill_group(proc)
+        children.remove(proc)
+    if returncode != 0:
+        raise subprocess.CalledProcessError(returncode, command)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cli", required=True, help="the bitcoin-cli command, with its options")
     parser.add_argument("--mine-cmd", help="a command that makes a block; without it, wait for one")
     args = parser.parse_args()
+
+    children = []
+
+    def terminate(signum, frame):
+        for proc in list(children):
+            kill_group(proc)
+        sys.exit(128 + signum)
+
+    signal.signal(signal.SIGTERM, terminate)
+    signal.signal(signal.SIGINT, terminate)
 
     def cli(*params):
         out = subprocess.run(shlex.split(args.cli) + [str(p) for p in params], capture_output=True, text=True)
@@ -74,10 +120,10 @@ def main():
             return out.stdout.strip()
 
     def next_block():
-        height = cli("getblockcount")
+        height = block_height(cli("getblockcount"))
         if args.mine_cmd:
-            subprocess.run(args.mine_cmd, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while cli("getblockcount") == height:
+            run_mine_cmd(args.mine_cmd, children)
+        while block_height(cli("getblockcount")) == height:
             time.sleep(1)
 
     tripwire = cli("getp2mrtripwireinfo")
