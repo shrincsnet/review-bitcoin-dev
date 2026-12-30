@@ -308,4 +308,35 @@ BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
 }
 
+// The spend of a Tripwire output: its tree is two identical ECC leaves, so the control block
+// is the leaf version byte and a single node. The sweep of the mempool, once the Tripwire
+// trips, has to find such a spend, also next to inputs of another kind.
+BOOST_AUTO_TEST_CASE(may_spend_tripwire_shape)
+{
+    const std::vector<unsigned char> key{P2MR_TRIPWIRE_NUMS_KEY.begin(), P2MR_TRIPWIRE_NUMS_KEY.end()};
+    const CScript leaf{CScript{} << key << OP_CHECKSIG};
+    const std::vector<unsigned char> leaf_script{leaf.begin(), leaf.end()};
+    const uint256 leaf_hash{ComputeTapleafHash(P2MR_LEAF_ECC, leaf)};
+
+    std::vector<unsigned char> tripwire_control{P2MR_LEAF_ECC | 1};
+    tripwire_control.insert(tripwire_control.end(), leaf_hash.begin(), leaf_hash.end());
+    BOOST_CHECK_EQUAL(tripwire_control.size(), 33U);
+    std::vector<unsigned char> pqc_control{P2MR_LEAF_PQC | 1};
+    pqc_control.insert(pqc_control.end(), leaf_hash.begin(), leaf_hash.end());
+
+    const std::vector<unsigned char> sig(133, 1);
+    CMutableTransaction mtx;
+    mtx.vin.resize(2);
+    // Only a PQC spend: nothing to evict.
+    mtx.vin[0].scriptWitness.stack = {sig, leaf_script, pqc_control};
+    mtx.vin[1].scriptWitness.stack = {sig, leaf_script, pqc_control};
+    BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+    // A spend of a Tripwire output as the second input.
+    mtx.vin[1].scriptWitness.stack = {sig, leaf_script, tripwire_control};
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{mtx}));
+    // The same with an annex.
+    mtx.vin[1].scriptWitness.stack.push_back({ANNEX_TAG});
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{mtx}));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
