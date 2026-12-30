@@ -104,6 +104,8 @@ def generate_secp256k1_key(seed):
 
 def sign_secp256k1(seckey, msg, aux=None):
     """A BIP 340 signature (64 bytes) of msg, with zero auxiliary randomness unless given."""
+    if len(msg) != 32:
+        raise ValueError("a BIP 340 message must be 32 bytes, got %d" % len(msg))
     return secp256k1_sign_schnorr(seckey, msg, aux=aux)
 
 
@@ -120,7 +122,8 @@ def pqc_hybrid_pubkey(shrincs_key, p521_pubkey):
 def pqc_hybrid_secp256k1_pubkey(shrincs_key, p521_pubkey, secp256k1_pubkey):
     """The public key, as in a script of the PQC leaf version, of a SHRINCS key, a P-521
     key and a secp256k1 x-only key (type 0x07, 147 bytes): strongest first."""
-    assert len(p521_pubkey) == p521.PUBKEY_SIZE and len(secp256k1_pubkey) == 32
+    if len(p521_pubkey) != p521.PUBKEY_SIZE or len(secp256k1_pubkey) != 32:
+        raise ValueError("expected a %d-byte P-521 key and a 32-byte secp256k1 key, got %d and %d bytes" % (p521.PUBKEY_SIZE, len(p521_pubkey), len(secp256k1_pubkey)))
     return bytes([KEY_TYPE_HYBRID_SECP256K1]) + shrincs_key.pubkey + p521_pubkey + secp256k1_pubkey
 
 
