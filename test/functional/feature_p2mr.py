@@ -204,6 +204,8 @@ class P2MRTest(BitcoinTestFramework):
         self.shrincs2 = ShrincsKey(b"two", balanced=True, depth=5)
         self.p521_seckey1, self.p521_pubkey1 = p521.generate_key(b"one")
         self.p521_seckey2, self.p521_pubkey2 = p521.generate_key(b"two")
+        # x = 0 is on the curve, so the node accepts it as a key. Nobody has its secret key.
+        self.p521_pubkey_zero_x = bytes(p521.PUBKEY_SIZE)
         self.shrincs3 = ShrincsKey(b"three", depth=60)
         self.secp_seckey1, self.secp_pubkey1 = generate_secp256k1_key(b"one")
         self.secp_seckey2, self.secp_pubkey2 = generate_secp256k1_key(b"two")
@@ -212,6 +214,7 @@ class P2MRTest(BitcoinTestFramework):
         k_shrincs1 = pqc_shrincs_pubkey(self.shrincs1)
         k_shrincs2 = pqc_shrincs_pubkey(self.shrincs2)
         k_hybrid = pqc_hybrid_pubkey(self.shrincs2, self.p521_pubkey1)
+        k_hybrid_zero_x = pqc_hybrid_pubkey(self.shrincs2, self.p521_pubkey_zero_x)
         k_hybrid3 = pqc_hybrid_secp256k1_pubkey(self.shrincs3, self.p521_pubkey1, self.secp_pubkey1)
         # A secp256k1 X coordinate that is not on the curve: it is not below the field size.
         bad_secp = b"\xff" * 32
@@ -224,6 +227,7 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_shrincs", CScript([k_shrincs1, OP_CHECKSIG]), pqc),
             ("pqc_shrincs2", CScript([k_shrincs2, OP_CHECKSIG]), pqc),
             ("pqc_hybrid", CScript([k_hybrid, OP_CHECKSIG]), pqc),
+            ("pqc_hybrid_zero_x", CScript([k_hybrid_zero_x, OP_CHECKSIG]), pqc),
             ("pqc_2of3", CScript([k_shrincs1, OP_CHECKSIG, k_hybrid, OP_CHECKSIGADD, k_shrincs2, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), pqc),
             ("pqc_not", CScript([k_shrincs1, OP_CHECKSIG, OP_NOT]), pqc),
             ("pqc_hybrid3", CScript([k_hybrid3, OP_CHECKSIG]), pqc),
@@ -246,6 +250,7 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_checkmultisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG, OP_DROP, OP_TRUE]), pqc),
             ("pqc_op_success", CScript(b"\x50"), pqc),
             ("ecc_p521", CScript([self.p521_pubkey1, OP_CHECKSIG]), ecc),
+            ("ecc_p521_zero_x", CScript([self.p521_pubkey_zero_x, OP_CHECKSIG]), ecc),
             ("ecc_2of2", CScript([self.p521_pubkey1, OP_CHECKSIGVERIFY, self.p521_pubkey2, OP_CHECKSIG]), ecc),
             ("ecc_not", CScript([self.p521_pubkey1, OP_CHECKSIG, OP_NOT]), ecc),
             ("ecc_hybrid", CScript([e_hybrid1, OP_CHECKSIG]), ecc),
@@ -310,6 +315,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("SHRINCS, stateless", "pqc_shrincs", shrincs(stateless=True)),
             Case("SHRINCS, SIGHASH_NONE", "pqc_shrincs", shrincs(hash_type=SIGHASH_NONE)),
             Case("SHRINCS, SIGHASH_SINGLE|ANYONECANPAY", "pqc_shrincs", shrincs(hash_type=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY)),
+            Case("SHRINCS, SIGHASH_SINGLE", "pqc_shrincs", shrincs(hash_type=SIGHASH_SINGLE)),
             Case("SHRINCS, with an annex", "pqc_shrincs", shrincs(), nonstandard=NONSTD_WITNESS, annex=b"\x50annex"),
             Case("SHRINCS, signature of another message", "pqc_shrincs", lambda s: [sign_pqc_shrincs(s1, flip(s.sighash(ALL, SH)), ALL)], ERR_SHRINCS),
             Case("SHRINCS, signature changed", "pqc_shrincs", changed(shrincs(), lambda sig: flip(sig, 40)), ERR_SHRINCS),
@@ -332,6 +338,8 @@ class P2MRTest(BitcoinTestFramework):
             # The PQC leaf version, hybrid keys.
             Case("hybrid, stateful", "pqc_hybrid", hybrid()),
             Case("hybrid, stateless: the largest signature", "pqc_hybrid", hybrid(stateless=True)),
+            Case("hybrid, SIGHASH_SINGLE", "pqc_hybrid", hybrid(hash_type=SIGHASH_SINGLE)),
+            Case("hybrid, P-521 key with an all-zero X coordinate", "pqc_hybrid_zero_x", hybrid(), ERR_P521),
             Case("hybrid, P-521 signature changed", "pqc_hybrid", changed(hybrid(), lambda sig: flip(sig, 100)), ERR_P521),
             Case("hybrid, SHRINCS signature changed", "pqc_hybrid", changed(hybrid(), lambda sig: flip(sig, 200)), ERR_SHRINCS),
             Case("hybrid, SHRINCS signature does not cover the P-521 one", "pqc_hybrid", lambda s: [p521.sign_schnorr(e1, s.sighash(ALL, HY)) + s2.sign(s.sighash(ALL, HY)) + b"\x01"], ERR_SHRINCS),
@@ -348,6 +356,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("hybrid secp256k1, stateless: the largest signature", "pqc_hybrid3", hybrid3(stateless=True)),
             Case("hybrid secp256k1, SIGHASH_NONE", "pqc_hybrid3", hybrid3(hash_type=SIGHASH_NONE)),
             Case("hybrid secp256k1, SIGHASH_SINGLE|ANYONECANPAY", "pqc_hybrid3", hybrid3(hash_type=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY)),
+            Case("hybrid secp256k1, SIGHASH_SINGLE", "pqc_hybrid3", hybrid3(hash_type=SIGHASH_SINGLE)),
             Case("hybrid secp256k1, secp256k1 signature changed", "pqc_hybrid3", changed(hybrid3(), lambda sig: flip(sig, 10)), ERR_SECP256K1),
             Case("hybrid secp256k1, P-521 signature changed", "pqc_hybrid3", changed(hybrid3(), lambda sig: flip(sig, SECP + 40)), ERR_P521),
             Case("hybrid secp256k1, SHRINCS signature changed", "pqc_hybrid3", changed(hybrid3(), lambda sig: flip(sig, SECP + P521 + 40)), ERR_SHRINCS),
@@ -415,6 +424,8 @@ class P2MRTest(BitcoinTestFramework):
             Case("P-521", "ecc_p521", ecc(), ecc=True),
             Case("P-521, SIGHASH_ALL", "ecc_p521", ecc(hash_type=ALL), ecc=True),
             Case("P-521, SIGHASH_NONE|ANYONECANPAY", "ecc_p521", ecc(hash_type=SIGHASH_NONE | SIGHASH_ANYONECANPAY), ecc=True),
+            Case("P-521, SIGHASH_SINGLE", "ecc_p521", ecc(hash_type=SIGHASH_SINGLE), ecc=True),
+            Case("P-521, key with an all-zero X coordinate", "ecc_p521_zero_x", ecc(), ERR_P521, ecc=True),
             Case("P-521, 2 of 2", "ecc_2of2", lambda s: ecc(e2)(s) + ecc()(s), ecc=True),
             Case("P-521, 2 of 2, signatures swapped", "ecc_2of2", lambda s: ecc()(s) + ecc(e2)(s), ERR_P521, ecc=True),
             Case("P-521, signature changed", "ecc_p521", changed(ecc(), lambda sig: flip(sig, 70)), ERR_P521, ecc=True),
@@ -429,6 +440,7 @@ class P2MRTest(BitcoinTestFramework):
             Case("P-521+secp256k1", "ecc_hybrid", ecc_hybrid(), ecc=True),
             Case("P-521+secp256k1, SIGHASH_ALL", "ecc_hybrid", ecc_hybrid(hash_type=ALL), ecc=True),
             Case("P-521+secp256k1, SIGHASH_SINGLE|ANYONECANPAY", "ecc_hybrid", ecc_hybrid(hash_type=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY), ecc=True),
+            Case("P-521+secp256k1, SIGHASH_SINGLE", "ecc_hybrid", ecc_hybrid(hash_type=SIGHASH_SINGLE), ecc=True),
             Case("P-521+secp256k1, secp256k1 signature changed", "ecc_hybrid", changed(ecc_hybrid(), lambda sig: flip(sig, 10)), ERR_SECP256K1, ecc=True),
             Case("P-521+secp256k1, P-521 signature changed", "ecc_hybrid", changed(ecc_hybrid(), lambda sig: flip(sig, SECP + 70)), ERR_P521, ecc=True),
             Case("P-521+secp256k1, secp256k1 signature of another key", "ecc_hybrid", ecc_hybrid(secp_key=k2), ERR_SECP256K1, ecc=True),
