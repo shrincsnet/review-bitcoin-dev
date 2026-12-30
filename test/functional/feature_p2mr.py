@@ -243,6 +243,13 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_drop", CScript([OP_DROP, OP_TRUE]), pqc),
             ("pqc_push", CScript([bytes(MAX_PQC_SCRIPT_ELEMENT_SIZE), OP_DROP, OP_TRUE]), pqc),
             ("pqc_long_push", CScript([bytes(MAX_PQC_SCRIPT_ELEMENT_SIZE + 1), OP_DROP, OP_TRUE]), pqc),
+            # Leaf scripts around the 252/253 byte boundary of the compact size length prefix:
+            # a push of n bytes (76 <= n <= 255) takes n + 2 bytes, then OP_DROP and OP_TRUE.
+            ("pqc_len_252", CScript([bytes(248), OP_DROP, OP_TRUE]), pqc),
+            ("pqc_len_253", CScript([bytes(249), OP_DROP, OP_TRUE]), pqc),
+            ("pqc_len_254", CScript([bytes(250), OP_DROP, OP_TRUE]), pqc),
+            ("pqc_len_255", CScript([bytes(251), OP_DROP, OP_TRUE]), pqc),
+            ("pqc_len_256", CScript([bytes(252), OP_DROP, OP_TRUE]), pqc),
             ("pqc_checkmultisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG, OP_DROP, OP_TRUE]), pqc),
             ("pqc_op_success", CScript(b"\x50"), pqc),
             ("ecc_p521", CScript([self.p521_pubkey1, OP_CHECKSIG]), ecc),
@@ -409,6 +416,11 @@ class P2MRTest(BitcoinTestFramework):
             Case("stack element of 6001 bytes", "pqc_drop", lambda s: [bytes(MAX_PQC_SCRIPT_ELEMENT_SIZE + 1)], ERR_PUSH_SIZE),
             Case("push of 6000 bytes", "pqc_push", lambda s: []),
             Case("push of 6001 bytes", "pqc_long_push", lambda s: [], ERR_PUSH_SIZE),
+            Case("leaf script of 252 bytes", "pqc_len_252", lambda s: []),
+            Case("leaf script of 253 bytes", "pqc_len_253", lambda s: []),
+            Case("leaf script of 254 bytes", "pqc_len_254", lambda s: []),
+            Case("leaf script of 255 bytes", "pqc_len_255", lambda s: []),
+            Case("leaf script of 256 bytes", "pqc_len_256", lambda s: []),
             Case("OP_CHECKMULTISIG", "pqc_checkmultisig", lambda s: [], ERR_CHECKMULTISIG),
             Case("OP_SUCCESS", "pqc_op_success", lambda s: [], nonstandard=NONSTD_OP_SUCCESS),
             # The ECC leaf version.
