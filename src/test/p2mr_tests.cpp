@@ -249,7 +249,39 @@ BOOST_AUTO_TEST_CASE(address)
     BOOST_CHECK_EQUAL(EncodeDestination(extracted), address);
     // Other sizes of witness v2 programs are not P2MR.
     BOOST_CHECK(Solver(CScript{} << OP_2 << std::vector<unsigned char>(20), solutions) == TxoutType::WITNESS_UNKNOWN);
+    BOOST_CHECK(Solver(CScript{} << OP_2 << std::vector<unsigned char>(33), solutions) == TxoutType::WITNESS_UNKNOWN);
+    BOOST_CHECK(Solver(CScript{} << OP_2 << std::vector<unsigned char>(40), solutions) == TxoutType::WITNESS_UNKNOWN);
     SelectParams(ChainType::REGTEST);
+}
+
+BOOST_AUTO_TEST_CASE(unknown_leaf_version_edge_scripts)
+{
+    // Scripts of an unknown leaf version are not run, so neither the push size limit
+    // nor an opcode that would fail makes the spend invalid. Standardness refuses them.
+    const std::vector<CScript> scripts{
+        CScript{} << std::vector<unsigned char>(521, 0x01) << OP_DROP << OP_TRUE,
+        CScript{} << OP_RETURN,
+    };
+    for (const uint8_t leaf_version : {uint8_t{0xc0}, uint8_t{0xc6}}) {
+        for (const CScript& script : scripts) {
+            const uint256 leaf_hash{ComputeTapleafHash(leaf_version, script)};
+            std::vector<unsigned char> control{static_cast<unsigned char>(leaf_version | 1)};
+            control.insert(control.end(), 32, 0x42);
+            const uint256 root{ComputeP2MRMerkleRoot(control, leaf_hash)};
+            const CScript script_pubkey{CScript{} << OP_2 << std::vector<unsigned char>(root.begin(), root.end())};
+
+            CMutableTransaction mtx;
+            mtx.vin.resize(1);
+            mtx.vout.emplace_back(1000, CScript{} << OP_TRUE);
+            mtx.vin[0].scriptWitness.stack = {std::vector<unsigned char>(script.begin(), script.end()), control};
+            const CTransaction tx{mtx};
+            const CTxOut prevout{2000, script_pubkey};
+
+            const std::string what{strprintf("leaf version 0x%02x, script %s", leaf_version, HexStr(script))};
+            BOOST_CHECK_MESSAGE(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR), what);
+            BOOST_CHECK_MESSAGE(ScriptResult(tx, prevout, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_P2MR) == ScriptErrorString(SCRIPT_ERR_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION), what);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(tripwire)
