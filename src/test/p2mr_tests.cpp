@@ -16,6 +16,8 @@
 #include <script/p2mr.h>
 #include <script/script_error.h>
 #include <script/sigcache.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
 #include <script/solver.h>
 #include <streams.h>
 #include <test/data/p2mr_hybrid_secp256k1_vectors.json.h>
@@ -284,6 +286,64 @@ BOOST_AUTO_TEST_CASE(tripwire)
     // The marker of a tripped Tripwire is an outpoint of no transaction.
     BOOST_CHECK_EQUAL(GetP2MRTripwireMarker().n, 0U);
     BOOST_CHECK(!GetP2MRTripwireMarker().hash.IsNull());
+}
+
+// Signing P2MR outputs is not implemented: the signing step produces nothing, reports a
+// P2MR output, and leaves the missing-data fields as they were.
+BOOST_AUTO_TEST_CASE(sign_bare_p2mr)
+{
+    const CScript script{CScript{} << OP_2 << std::vector<unsigned char>(32, 0x42)};
+    std::vector<std::vector<unsigned char>> solutions;
+    BOOST_REQUIRE(Solver(script, solutions) == TxoutType::WITNESS_V2_P2MR);
+
+    SignatureData sigdata;
+    BOOST_CHECK(!ProduceSignature(DUMMY_SIGNING_PROVIDER, DUMMY_SIGNATURE_CREATOR, script, sigdata));
+    BOOST_CHECK(!sigdata.complete);
+    BOOST_CHECK(sigdata.scriptWitness.stack.empty());
+    BOOST_CHECK(sigdata.scriptSig.empty());
+    BOOST_CHECK(sigdata.missing_pubkeys.empty());
+    BOOST_CHECK(sigdata.missing_sigs.empty());
+    BOOST_CHECK(sigdata.missing_redeem_script.IsNull());
+    BOOST_CHECK(sigdata.missing_witness_script.IsNull());
+}
+
+BOOST_AUTO_TEST_CASE(sign_p2mr_keeps_existing_missing_fields)
+{
+    const CScript script{CScript{} << OP_2 << std::vector<unsigned char>(32, 0x42)};
+    SignatureData sigdata;
+    CKeyID key_id;
+    *key_id.begin() = 7;
+    sigdata.missing_pubkeys.push_back(key_id);
+    sigdata.missing_sigs.push_back(key_id);
+    BOOST_CHECK(!ProduceSignature(DUMMY_SIGNING_PROVIDER, DUMMY_SIGNATURE_CREATOR, script, sigdata));
+    BOOST_CHECK(!sigdata.complete);
+    BOOST_CHECK(sigdata.scriptWitness.stack.empty());
+    // Reused fields are neither cleared nor added to.
+    BOOST_REQUIRE_EQUAL(sigdata.missing_pubkeys.size(), 1U);
+    BOOST_REQUIRE_EQUAL(sigdata.missing_sigs.size(), 1U);
+    BOOST_CHECK(sigdata.missing_pubkeys[0] == key_id);
+    BOOST_CHECK(sigdata.missing_sigs[0] == key_id);
+    BOOST_CHECK(sigdata.missing_redeem_script.IsNull());
+    BOOST_CHECK(sigdata.missing_witness_script.IsNull());
+}
+
+BOOST_AUTO_TEST_CASE(sign_p2wsh_wrapped_p2mr)
+{
+    const CScript inner{CScript{} << OP_2 << std::vector<unsigned char>(32, 0x42)};
+    const CScript wsh{GetScriptForDestination(WitnessV0ScriptHash{inner})};
+    FlatSigningProvider provider;
+    provider.scripts.emplace(CScriptID{inner}, inner);
+
+    SignatureData sigdata;
+    BOOST_CHECK(!ProduceSignature(provider, DUMMY_SIGNATURE_CREATOR, wsh, sigdata));
+    BOOST_CHECK(!sigdata.complete);
+    // Nothing is signed: the witness holds nothing, or only the wrapped script.
+    const auto& stack{sigdata.scriptWitness.stack};
+    BOOST_CHECK(stack.size() <= 1U);
+    if (!stack.empty()) BOOST_CHECK(std::ranges::equal(stack.back(), inner));
+    BOOST_CHECK(sigdata.missing_pubkeys.empty());
+    BOOST_CHECK(sigdata.missing_sigs.empty());
+    BOOST_CHECK(sigdata.missing_witness_script.IsNull());
 }
 
 BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
