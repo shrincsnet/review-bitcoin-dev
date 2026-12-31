@@ -129,6 +129,18 @@ Schnorr signature of a P2MR hybrid key`, `Invalid P-521 Schnorr signature`,
 `Invalid SHRINCS signature`). Replacing the signature of a weaker scheme takes the
 keys of all the stronger ones.
 
+**Warning: the message does not commit to the public key.** `m` commits to the
+key type, not to the whole public key. If two keys of the same type in one leaf
+share their leading component key or keys (for example the same secp256k1 key,
+or the same P-521 and secp256k1 keys, under different SHRINCS keys), then for the
+same hash type and code separator position they have the same `m`, and the
+leading signature parts made for one key verify unchanged under the other. The
+stronger parts still bind to their own keys, but the shared parts add no
+protection against transplanting. Do not share component keys between hybrid
+keys of the same type in a leaf, and give each key its own component keys. A
+later version of the rules may commit to the entire public key, including its
+type byte, in place of `key_version`.
+
 | Type | Signature | Size |
 |---|---|---|
 | `0x01` | SHRINCS(`m`) ‖ ht | 549 to 5778 |
