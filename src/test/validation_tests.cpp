@@ -3,6 +3,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <chainparams.h>
+#include <chainparamsbase.h>
+#include <common/args.h>
 #include <consensus/amount.h>
 #include <consensus/merkle.h>
 #include <core_io.h>
@@ -125,6 +127,48 @@ BOOST_AUTO_TEST_CASE(signet_parse_tests)
     block.vtx.at(0) = MakeTransactionRef(cb);
     BOOST_CHECK(!SignetTxs::Create(block, challenge));
     BOOST_CHECK(!CheckSignetBlockSolution(block, signet_params->GetConsensus()));
+}
+
+BOOST_AUTO_TEST_CASE(signet_seednode_and_blocktime_args)
+{
+    {
+        ArgsManager args;
+        SetupChainParamsBaseOptions(args);
+        const char* argv[] = {"ignored",
+                              "-signetchallenge=51",
+                              "-signetseednode=seed1.example:1234",
+                              "-signetseednode=seed2.example",
+                              "-signetseednode=seed3.example:38333",
+                              "-signetblocktime=150"};
+        std::string error;
+        BOOST_REQUIRE(args.ParseParameters(std::size(argv), argv, error));
+
+        const auto params = CreateChainParams(args, ChainType::SIGNET);
+        const std::vector<std::string> expected_seeds{"seed1.example:1234", "seed2.example", "seed3.example:38333"};
+        BOOST_CHECK(params->DNSSeeds() == expected_seeds);
+        BOOST_CHECK_EQUAL(params->GetConsensus().nPowTargetSpacing, 150);
+    }
+
+    {
+        // Without -signetblocktime the default spacing is kept.
+        ArgsManager args;
+        SetupChainParamsBaseOptions(args);
+        const char* argv[] = {"ignored", "-signetchallenge=51"};
+        std::string error;
+        BOOST_REQUIRE(args.ParseParameters(std::size(argv), argv, error));
+        const auto params = CreateChainParams(args, ChainType::SIGNET);
+        BOOST_CHECK_EQUAL(params->GetConsensus().nPowTargetSpacing, 10 * 60);
+    }
+
+    {
+        // -signetblocktime without -signetchallenge is refused.
+        ArgsManager args;
+        SetupChainParamsBaseOptions(args);
+        const char* argv[] = {"ignored", "-signetblocktime=150"};
+        std::string error;
+        BOOST_REQUIRE(args.ParseParameters(std::size(argv), argv, error));
+        BOOST_CHECK_THROW(CreateChainParams(args, ChainType::SIGNET), std::runtime_error);
+    }
 }
 
 //! Test retrieval of valid assumeutxo values.

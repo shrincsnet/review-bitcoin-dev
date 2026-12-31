@@ -229,6 +229,8 @@ height on every node of the network:
     [signet]
     signetchallenge=<your challenge script, hex>
     # Optional: a block every 150 seconds instead of every ten minutes.
+    # Requires signetchallenge to be set explicitly (as above); without it
+    # the node refuses to start.
     signetblocktime=150
     testactivationheight=p2mr@1
 
