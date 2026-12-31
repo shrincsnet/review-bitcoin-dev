@@ -214,6 +214,40 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
     BOOST_CHECK_GE(valid, 4U);
 }
 
+// A spend whose witness program differs from the computed root in a single bit must
+// fail, wherever that bit is: the whole 32-byte root is compared.
+BOOST_AUTO_TEST_CASE(witness_program_near_miss)
+{
+    const CScript leaf_script{CScript{} << OP_TRUE};
+    const uint256 leaf_hash{ComputeTapleafHash(P2MR_LEAF_ECC, leaf_script)};
+    std::vector<unsigned char> control{P2MR_LEAF_ECC | 1};
+    const std::vector<unsigned char> sibling(32, 0x11);
+    control.insert(control.end(), sibling.begin(), sibling.end());
+    const uint256 root{ComputeP2MRMerkleRoot(control, leaf_hash)};
+
+    CMutableTransaction mtx;
+    mtx.vin.resize(1);
+    mtx.vout.emplace_back(0, CScript{} << OP_TRUE);
+    mtx.vin[0].scriptWitness.stack = {std::vector<unsigned char>(leaf_script.begin(), leaf_script.end()), control};
+    const CTransaction tx{mtx};
+    const script_verify_flags flags{CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR};
+
+    const auto make_prevout = [&](std::vector<unsigned char> program) {
+        return CTxOut{1000, CScript{} << OP_2 << program};
+    };
+    const std::vector<unsigned char> honest{root.begin(), root.end()};
+    BOOST_CHECK(!ScriptResult(tx, make_prevout(honest), flags));
+
+    const std::string mismatch{ScriptErrorString(SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH)};
+    for (size_t byte = 0; byte < honest.size(); ++byte) {
+        for (int bit = 0; bit < 8; ++bit) {
+            auto program{honest};
+            program[byte] ^= static_cast<unsigned char>(1 << bit);
+            BOOST_CHECK_MESSAGE(ScriptResult(tx, make_prevout(program), flags) == mismatch, "byte " << byte << " bit " << bit);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(p521_signature_cache_entry)
 {
     // A P-521 signature in a hybrid signature signs more than the signature message, so
