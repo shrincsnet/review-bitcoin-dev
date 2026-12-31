@@ -142,6 +142,11 @@ static void ExitFailure(std::string_view str_err)
 BasicTestingSetup::BasicTestingSetup(const ChainType chainType, TestOpts opts)
     : m_args{}
 {
+    // Start from a clean global argument manager. If a previous fixture threw
+    // from its constructor, its destructor never ran and arguments may still be
+    // registered, which would trip the duplicate-registration assertion.
+    gArgs.ClearArgs();
+
     if (!EnableFuzzDeterminism()) {
         SeedRandomForTest(SeedRand::FIXED_SEED);
     }
