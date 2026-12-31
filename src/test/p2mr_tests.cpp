@@ -89,6 +89,9 @@ BOOST_AUTO_TEST_CASE(script_vectors)
         } else {
             BOOST_CHECK_MESSAGE(disabled == error, comment);
         }
+        // The same with the standardness rules, as the mempool applies them after the Tripwire is tripped.
+        const auto standard_disabled{ScriptResult(tx, prevout, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED)};
+        BOOST_CHECK_MESSAGE(standard_disabled == (is_ecc ? ScriptErrorString(SCRIPT_ERR_P2MR_ECC_DISABLED) : standard_error), comment);
         // The flag does nothing without the P2MR rules.
         BOOST_CHECK_MESSAGE(!ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR_ECC_DISABLED), comment);
 
@@ -144,6 +147,9 @@ BOOST_AUTO_TEST_CASE(hybrid_secp256k1_vectors)
         const bool is_ecc{vec["leaf_version"].getInt<int>() == P2MR_LEAF_ECC};
         const auto disabled{ScriptResult(tx, prevout, CONSENSUS_FLAGS | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED)};
         BOOST_CHECK_MESSAGE(disabled == (is_ecc ? ScriptErrorString(SCRIPT_ERR_P2MR_ECC_DISABLED) : error), comment);
+        // The same with the standardness rules, as the mempool applies them after the Tripwire is tripped.
+        const auto standard_disabled{ScriptResult(tx, prevout, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_P2MR_ECC_DISABLED)};
+        BOOST_CHECK_MESSAGE(standard_disabled == (is_ecc ? ScriptErrorString(SCRIPT_ERR_P2MR_ECC_DISABLED) : error), comment);
         // With the signature cache: a second check gets its results from the cache.
         for (int i = 0; i < 2; ++i) {
             PrecomputedTransactionData txdata;
@@ -306,6 +312,27 @@ BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
     stack = {{P2MR_LEAF_ECC | 1}};
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
+
+    // With several inputs, an ECC leaf spend on a later input is found whatever the earlier inputs are.
+    const std::vector<std::vector<unsigned char>> ecc_spend{{}, {P2MR_LEAF_ECC | 1}};
+    const std::vector<std::vector<unsigned char>> pqc_spend{{}, {P2MR_LEAF_PQC | 1}};
+    // The first input has an empty witness.
+    CMutableTransaction multi;
+    multi.vin.resize(2);
+    multi.vin[1].scriptWitness.stack = ecc_spend;
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{multi}));
+    // The first input has a witness that is not P2MR: its last element has a size that is a multiple of 32.
+    multi.vin[0].scriptWitness.stack = {{}, std::vector<unsigned char>(64, P2MR_LEAF_ECC)};
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{multi}));
+    // The first input has a witness of a single element.
+    multi.vin[0].scriptWitness.stack = {{P2MR_LEAF_ECC | 1}};
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{multi}));
+    // The first input spends through the PQC leaf version.
+    multi.vin[0].scriptWitness.stack = pqc_spend;
+    BOOST_CHECK(MaySpendP2MREccLeaf(CTransaction{multi}));
+    // No input spends through the ECC leaf version.
+    multi.vin[1].scriptWitness.stack = pqc_spend;
+    BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{multi}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
