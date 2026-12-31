@@ -10,6 +10,7 @@ WARNING: the signers here are slow, deterministic and keep no durable signing
 state. Do not use them for anything but tests."""
 from collections import namedtuple
 import hashlib
+import unittest
 
 from .crypto import p521, shrincs
 from .key import (
@@ -127,7 +128,12 @@ def pqc_hybrid_secp256k1_pubkey(shrincs_key, p521_pubkey, secp256k1_pubkey):
 def ecc_hybrid_secp256k1_pubkey(p521_pubkey, secp256k1_pubkey):
     """The public key, as in a script of the ECC leaf version, of a P-521 key and a
     secp256k1 x-only key (98 bytes, typed by its size)."""
-    assert len(p521_pubkey) == p521.PUBKEY_SIZE and len(secp256k1_pubkey) == 32
+    # An explicit check, as asserts are removed under python -O and a wrong
+    # size here would silently produce a key of another type.
+    if len(p521_pubkey) != p521.PUBKEY_SIZE:
+        raise ValueError("P-521 public key must be %d bytes, got %d" % (p521.PUBKEY_SIZE, len(p521_pubkey)))
+    if len(secp256k1_pubkey) != 32:
+        raise ValueError("secp256k1 x-only public key must be 32 bytes, got %d" % len(secp256k1_pubkey))
     return p521_pubkey + secp256k1_pubkey
 
 
@@ -181,3 +187,17 @@ def p2mr_tripwire_script(p521_pubkey):
     script = CScript([p521_pubkey, OP_CHECKSIG])
     info = p2mr_construct([("a", script, LEAF_VERSION_ECC), ("b", script, LEAF_VERSION_ECC)])
     return info.scriptPubKey, info.leaves["a"]
+
+
+class TestFrameworkP2MR(unittest.TestCase):
+    def test_ecc_hybrid_secp256k1_pubkey_lengths(self):
+        p521_key = bytes(range(66))
+        secp_key = bytes(range(32))
+        self.assertEqual(ecc_hybrid_secp256k1_pubkey(p521_key, secp_key), p521_key + secp_key)
+        self.assertEqual(len(ecc_hybrid_secp256k1_pubkey(p521_key, secp_key)), ECC_KEY_HYBRID_SECP256K1_SIZE)
+        for bad_p521 in (b"", bytes(65), bytes(67), bytes(98)):
+            with self.assertRaises(ValueError):
+                ecc_hybrid_secp256k1_pubkey(bad_p521, secp_key)
+        for bad_secp in (b"", bytes(31), bytes(33)):
+            with self.assertRaises(ValueError):
+                ecc_hybrid_secp256k1_pubkey(p521_key, bad_secp)
