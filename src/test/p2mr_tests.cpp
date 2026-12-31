@@ -308,4 +308,13 @@ BOOST_AUTO_TEST_CASE(may_spend_ecc_leaf)
     BOOST_CHECK(!MaySpendP2MREccLeaf(CTransaction{mtx}));
 }
 
+// A fixture whose constructor throws never runs its destructor. Failing twice in a
+// row must report the bad option both times, not abort on stale argument state.
+BOOST_AUTO_TEST_CASE(fixture_constructor_throw_leaves_no_stale_args)
+{
+    for (int i = 0; i < 2; ++i) {
+        BOOST_CHECK_THROW(BasicTestingSetup(ChainType::REGTEST, TestOpts{.extra_args = {"-testp2mrtripwirekey=zz"}}), std::runtime_error);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
