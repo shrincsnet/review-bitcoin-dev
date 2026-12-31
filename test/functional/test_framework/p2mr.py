@@ -10,6 +10,7 @@ WARNING: the signers here are slow, deterministic and keep no durable signing
 state. Do not use them for anything but tests."""
 from collections import namedtuple
 import hashlib
+import threading
 
 from .crypto import p521, shrincs
 from .key import (
@@ -83,13 +84,16 @@ class ShrincsKey:
         assert isinstance(result, tuple)
         self.seckey, self.pubkey = result
         self.counter = 0
+        # Makes reading and bumping the counter one step, so that two signers never share a leaf.
+        self._counter_lock = threading.Lock()
 
     def sign(self, msg, *, stateless=False):
         """Sign msg with an empty context, statefully unless asked or out of leaves."""
         counter = None
         if not stateless:
-            counter = self.counter
-            self.counter += 1
+            with self._counter_lock:
+                counter = self.counter
+                self.counter += 1
         sig = shrincs.shrincs_sign(msg, b"", self.seckey, counter, None)
         assert isinstance(sig, bytes)
         return sig
