@@ -236,6 +236,9 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_type5_key", CScript([b"\x05" + k_hybrid3[1:], OP_CHECKSIG]), pqc),
             ("pqc_type6_key", CScript([b"\x06" + k_hybrid3[1:], OP_CHECKSIG]), pqc),
             ("pqc_unknown_key", CScript([b"\x02" + bytes(32), OP_CHECKSIG]), pqc),
+            # 32-byte keys are Schnorr keys in tapscript, but not in the PQC leaf version.
+            ("pqc_32_byte_zero_key", CScript([bytes(32), OP_CHECKSIG]), pqc),
+            ("pqc_32_byte_type1_key", CScript([b"\x01" + bytes(31), OP_CHECKSIG]), pqc),
             ("pqc_p521_key", CScript([self.p521_pubkey1, OP_CHECKSIG]), pqc),
             ("pqc_short_shrincs_key", CScript([k_shrincs1[:-1], OP_CHECKSIG, OP_NOT]), pqc),
             ("pqc_long_hybrid_key", CScript([k_hybrid + b"\x00", OP_CHECKSIG, OP_NOT]), pqc),
@@ -396,6 +399,12 @@ class P2MRTest(BitcoinTestFramework):
             # The PQC leaf version, other public keys.
             Case("unknown key type", "pqc_unknown_key", lambda s: [b"\x01"], nonstandard=NONSTD_PUBKEY),
             Case("unknown key type, empty signature", "pqc_unknown_key", lambda s: [b""], ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY),
+            # A 32-byte key has the first byte 0x00: an unknown key type, not a BIP 340 key.
+            # A BIP 340 check would reject the all-zero signature.
+            Case("32-byte key, 64-byte signature", "pqc_32_byte_zero_key", lambda s: [bytes(64)], nonstandard=NONSTD_PUBKEY),
+            Case("32-byte key, signature of one byte", "pqc_32_byte_zero_key", lambda s: [b"\x01"], nonstandard=NONSTD_PUBKEY),
+            Case("32-byte key, empty signature", "pqc_32_byte_zero_key", lambda s: [b""], ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY),
+            Case("32-byte key of type 0x01", "pqc_32_byte_type1_key", lambda s: [b"\x01"], ERR_PUBKEY_SIZE),
             # The first byte of a P-521 key is 0 or 1. In the PQC leaf version that is its type:
             # an unknown one, or a SHRINCS key of the wrong size.
             Case("P-521 key in the PQC leaf version", "pqc_p521_key", lambda s: [b"\x01"], nonstandard=NONSTD_PUBKEY) if self.p521_pubkey1[0] == 0 else
