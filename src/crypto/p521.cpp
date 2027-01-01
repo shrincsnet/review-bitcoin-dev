@@ -478,7 +478,8 @@ bool VerifySchnorr(Bytes message, Bytes sig, Bytes pubkey)
         const bool s_bit{GetBit(s_bytes, i)};
         const bool e_bit{GetBit(e, i)};
         if (s_bit && e_bit) {
-            // G - P is the point at infinity when P is G.
+            // G - P is the point at infinity when P is G. The secret key 1
+            // rows in src/test/data/p521_schnorr_vectors.json exercise this.
             if (g_minus_p) acc = AddAffine(acc, *g_minus_p);
         } else if (s_bit) {
             acc = AddAffine(acc, G);
