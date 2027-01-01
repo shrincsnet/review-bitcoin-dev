@@ -248,7 +248,12 @@ BOOST_AUTO_TEST_CASE(address)
     BOOST_CHECK(ExtractDestination(script, extracted));
     BOOST_CHECK_EQUAL(EncodeDestination(extracted), address);
     // Other sizes of witness v2 programs are not P2MR.
-    BOOST_CHECK(Solver(CScript{} << OP_2 << std::vector<unsigned char>(20), solutions) == TxoutType::WITNESS_UNKNOWN);
+    for (const size_t size : {20U, 31U, 33U}) {
+        const CScript other{CScript{} << OP_2 << std::vector<unsigned char>(size)};
+        BOOST_CHECK(Solver(other, solutions) == TxoutType::WITNESS_UNKNOWN);
+        BOOST_CHECK(Solver(other, solutions) != TxoutType::WITNESS_V2_P2MR);
+    }
+    BOOST_CHECK_EQUAL(GetTxnOutputType(TxoutType::WITNESS_UNKNOWN), "witness_unknown");
     SelectParams(ChainType::REGTEST);
 }
 
