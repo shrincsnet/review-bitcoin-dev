@@ -102,6 +102,10 @@ ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty
 ERR_CHECKMULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_ECC_DISABLED = "The ECC leaf version of P2MR is disabled"
 ERR_NULLFAIL = "Signature must be zero for failed CHECK(MULTI)SIG operation"
+ERR_WEIGHT = "Too much signature validation relative to witness weight"
+
+# The number of signature checks of the leaf that tests the sigop budget.
+BUDGET_SIGOPS = 30
 
 NONSTD_PUBKEY = "Public key version reserved for soft-fork upgrades"
 NONSTD_LEAF_VERSION = "Taproot version reserved for soft-fork upgrades"
@@ -236,6 +240,7 @@ class P2MRTest(BitcoinTestFramework):
             ("pqc_type5_key", CScript([b"\x05" + k_hybrid3[1:], OP_CHECKSIG]), pqc),
             ("pqc_type6_key", CScript([b"\x06" + k_hybrid3[1:], OP_CHECKSIG]), pqc),
             ("pqc_unknown_key", CScript([b"\x02" + bytes(32), OP_CHECKSIG]), pqc),
+            ("pqc_sigop_budget", CScript([OP_DROP] + [b"\x02" + bytes(32), OP_CHECKSIGVERIFY] * (BUDGET_SIGOPS - 1) + [b"\x02" + bytes(32), OP_CHECKSIG]), pqc),
             ("pqc_p521_key", CScript([self.p521_pubkey1, OP_CHECKSIG]), pqc),
             ("pqc_short_shrincs_key", CScript([k_shrincs1[:-1], OP_CHECKSIG, OP_NOT]), pqc),
             ("pqc_long_hybrid_key", CScript([k_hybrid + b"\x00", OP_CHECKSIG, OP_NOT]), pqc),
@@ -302,6 +307,33 @@ class P2MRTest(BitcoinTestFramework):
         def hybrid_parts(s):
             sig = hybrid()(s)[0]
             return sig[:p521.SIGNATURE_SIZE], sig[p521.SIGNATURE_SIZE:-1]
+
+        def compact_size(n):
+            return 1 if n < 253 else 3 if n <= 0xffff else 5
+
+        def sigop_budget(fewer_pad_bytes):
+            """Signatures for the leaf with BUDGET_SIGOPS checks of an unknown key type, and a padding element.
+
+            The budget is floor((witness size + 50) / 50) checks with a signature. The padding is
+            the shortest that makes the budget equal to the number of checks, or shorter by
+            fewer_pad_bytes bytes, which leaves the budget one check short.
+            """
+            def stack(s):
+                script = bytes(s.leaf.script)
+                control = p2mr_control_block(s.leaf)
+                sigs = [b"\x01"] * BUDGET_SIGOPS
+
+                def witness_size(pad_len):
+                    items = sigs + [bytes(pad_len), script, control]
+                    return compact_size(len(items)) + sum(compact_size(len(item)) + len(item) for item in items)
+
+                # The budget equals BUDGET_SIGOPS when the witness size is 50 * BUDGET_SIGOPS - 50 or more.
+                pad_len = 0
+                while witness_size(pad_len) < 50 * BUDGET_SIGOPS - 50:
+                    pad_len += 1
+                assert pad_len > 0
+                return sigs + [bytes(pad_len - fewer_pad_bytes)]
+            return stack
 
         cases = [
             # The PQC leaf version, SHRINCS keys.
@@ -396,6 +428,9 @@ class P2MRTest(BitcoinTestFramework):
             # The PQC leaf version, other public keys.
             Case("unknown key type", "pqc_unknown_key", lambda s: [b"\x01"], nonstandard=NONSTD_PUBKEY),
             Case("unknown key type, empty signature", "pqc_unknown_key", lambda s: [b""], ERR_EVAL_FALSE, nonstandard=NONSTD_PUBKEY),
+            # The budget of signature checks is floor((witness size + 50) / 50).
+            Case("unknown key type, signature checks at the budget", "pqc_sigop_budget", sigop_budget(0), nonstandard=NONSTD_PUBKEY),
+            Case("unknown key type, one signature check over the budget", "pqc_sigop_budget", sigop_budget(1), ERR_WEIGHT, nonstandard=NONSTD_PUBKEY),
             # The first byte of a P-521 key is 0 or 1. In the PQC leaf version that is its type:
             # an unknown one, or a SHRINCS key of the wrong size.
             Case("P-521 key in the PQC leaf version", "pqc_p521_key", lambda s: [b"\x01"], nonstandard=NONSTD_PUBKEY) if self.p521_pubkey1[0] == 0 else
