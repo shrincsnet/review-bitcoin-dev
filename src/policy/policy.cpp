@@ -325,6 +325,10 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
             // P2MR spend (non-P2SH-wrapped, version 2, witness program size 32; see BIP 360)
             std::span stack{tx.vin[i].scriptWitness.stack};
             if (stack.size() >= 3 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) {
+                // Signatures made with SIGHASH_ANYONECANPAY do not commit to
+                // annexes, so an annex on an unsigned P2MR co-input could be
+                // added or changed by a third party. Relay nodes should keep
+                // rejecting P2MR annexes.
                 // Annexes are nonstandard as long as no semantics are defined for them.
                 return false;
             }
