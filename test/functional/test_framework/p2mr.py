@@ -159,9 +159,18 @@ def sign_pqc_hybrid_secp256k1(shrincs_key, p521_seckey, secp256k1_seckey, sighas
     return secp_sig + p521_sig + shrincs_key.sign(sighash + secp_sig + p521_sig, **kwargs) + bytes([hash_type])
 
 
+def _ecc_sighash_suffix(hash_type):
+    """The trailing sighash byte of an ECC leaf signature: empty for SIGHASH_DEFAULT (0)."""
+    if not isinstance(hash_type, int) or isinstance(hash_type, bool):
+        raise TypeError('hash_type must be int')
+    if not 0 <= hash_type <= 255:
+        raise ValueError('hash_type must be in the range 0..255')
+    return bytes([hash_type]) if hash_type != 0 else b''
+
+
 def sign_ecc(p521_seckey, sighash, hash_type=0):
     """A signature for a P-521 public key (66 bytes) of the ECC leaf version."""
-    return p521.sign_schnorr(p521_seckey, sighash) + (bytes([hash_type]) if hash_type else b"")
+    return p521.sign_schnorr(p521_seckey, sighash) + _ecc_sighash_suffix(hash_type)
 
 
 def sign_ecc_hybrid_secp256k1(p521_seckey, secp256k1_seckey, sighash, hash_type=0):
@@ -173,7 +182,7 @@ def sign_ecc_hybrid_secp256k1(p521_seckey, secp256k1_seckey, sighash, hash_type=
 
     sighash is that of key_version ECC_KEY_VERSION_HYBRID_SECP256K1."""
     secp_sig = sign_secp256k1(secp256k1_seckey, sighash)
-    return secp_sig + p521.sign_schnorr(p521_seckey, sighash + secp_sig) + (bytes([hash_type]) if hash_type else b"")
+    return secp_sig + p521.sign_schnorr(p521_seckey, sighash + secp_sig) + _ecc_sighash_suffix(hash_type)
 
 
 def p2mr_tripwire_script(p521_pubkey):
