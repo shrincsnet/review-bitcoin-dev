@@ -1,0 +1,6 @@
+# Proposal & Decision Index — `shrincsnet/bitcoin-dev`
+
+| Bucket | Slug | Severity | Findings | Title / Question | Rationale |
+| --- | --- | --- | --- | --- | --- |
+| `decision_issue` | `bound-getorphantxs-verbose-output` | low | FND-393772 | Decide how to bound getorphantxs verbosity 2 output | The fix hint offers two alternatives, pagination or a byte cap. Either one changes the RPC contract and backward compatibility, so maintainers should pick before any code is written. Severity is low, and the finding is in a different subsystem from the wallet findings, so it gets its own issue. |
+| `decision_issue` | `wallet-shrincs-cluster-and-weight-aware-selectio` | low | FND-393769, FND-393794 | Decide how wallet coin selection should handle SHRINCS input weight asymmetry and the cluster size cap | Both findings are about the wallet producing spends that violate size or weight limits because its selection heuristics are unaware of SHRINCS weights. The fixes touch the same selection pipeline in spend.cpp and coinselection.cpp. Each has several reasonable designs, and changing the ordering or eviction rules affects the behavior of all solvers and the privacy and fee properties of selection, so they should be decided together. Both are low severity. |
